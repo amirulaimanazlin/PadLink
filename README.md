@@ -43,7 +43,11 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
 1. **Phone:** download `PadLink.apk` from the [latest release](https://github.com/amirulaimanazlin/PhoneMouse/releases/latest)
    on your Android phone and open it. Allow installing from that app when Android asks (and tap
    "Install anyway" if Play Protect warns, since it isn't from the Play Store).
-2. **PC:** run the tray app (see below). Allow it on **Private networks** if Windows Firewall asks.
+2. **PC:** download `PadLink.exe` from the same release and run it (no install or .NET needed), then
+   right-click the phone icon in the tray and tick **Start with Windows**. Or, from this repo, run
+   `powershell -ExecutionPolicy Bypass -File tools\install-pc.ps1` after building it (see below): it installs
+   to your user's Programs folder, adds a Start menu shortcut and starts PadLink at every sign-in.
+   Allow it on **Private networks** if Windows Firewall asks.
 3. Same Wi-Fi on both, open PadLink on the phone, tap your PC and enter the 6-digit code it shows.
 ## Run the PC app
 
@@ -51,6 +55,13 @@ Requires the .NET 8 SDK.
 
 ```powershell
 dotnet run --project pc\PadLink.Pc
+```
+
+To build the standalone `dist\pc\PadLink.exe` (what the release has) and install it:
+
+```powershell
+dotnet publish pc\PadLink.Pc -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist\pc
+powershell -ExecutionPolicy Bypass -File tools\install-pc.ps1
 ```
 
 A phone icon appears in the tray (green = visible, blue = phone connected, grey = paused).
