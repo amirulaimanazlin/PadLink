@@ -86,7 +86,15 @@ fun MainScreen(vm: MainViewModel) {
                 .safeDrawingPadding()
                 .padding(20.dp)
         ) {
-            Text("PadLink", style = MaterialTheme.typography.headlineMedium)
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.padlink.app.R.drawable.padlink_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("PadLink", style = MaterialTheme.typography.headlineMedium)
+            }
             val onlineCount = devices.count { it.online }
             Text(
                 when {

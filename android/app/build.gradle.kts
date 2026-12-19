@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Must go up with every release (the in-app updater installs over the old version).
-        versionCode = 10100 // 1.1.0
-        versionName = "1.1.0"
+        versionCode = 10101 // 1.1.1
+        versionName = "1.1.1"
     }
 
     buildTypes {

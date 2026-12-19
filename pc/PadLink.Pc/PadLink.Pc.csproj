@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>PadLink</AssemblyName>
     <RootNamespace>PadLink.Pc</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <ApplicationIcon>Assets\PadLink.ico</ApplicationIcon>
   </PropertyGroup>
 

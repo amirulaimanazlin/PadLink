@@ -92,6 +92,8 @@ foreach ($d in $densities.Keys) {
     $legacy = [IconMaker]::Render($mask, [int](48 * $s), 0.62, $white, $bg)
     [IconMaker]::Png($legacy, "$res\mipmap-$d\ic_launcher.png"); $legacy.Dispose()
 }
+# In-app logo (a plain PNG: Compose can't draw the adaptive launcher icon).
+$inApp = [IconMaker]::Render($mask, 192, 0.62, $white, $bg); [IconMaker]::Png($inApp, "$res\drawable-nodpi\padlink_logo.png"); $inApp.Dispose()
 New-Item -ItemType Directory -Force "$res\mipmap-anydpi-v26", "$res\values" | Out-Null
 $adaptive = @'
 <?xml version="1.0" encoding="utf-8"?>
