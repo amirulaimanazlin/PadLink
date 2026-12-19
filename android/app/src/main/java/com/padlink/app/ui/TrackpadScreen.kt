@@ -1,0 +1,403 @@
+package com.padlink.app.ui
+
+import android.graphics.BitmapFactory
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.padlink.app.MainViewModel
+import com.padlink.app.input.TrackpadGestures
+import com.padlink.app.net.ActiveWindow
+import com.padlink.app.net.ConnectionState
+import com.padlink.app.net.InputEvent
+import com.padlink.app.net.MouseButton
+import com.padlink.app.net.PcStatus
+import kotlin.math.roundToInt
+
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Trackpad("Trackpad", PadIcons.Mouse),
+    Media("Media", PadIcons.MusicNote),
+    Slides("Slides", PadIcons.Slideshow),
+    Power("Power", PadIcons.Power),
+}
+
+/**
+ * Shown while connected. Layout: a top bar with the PC and the window in front on it (plus what's
+ * playing), the current tab's content, and the tab bar.
+ */
+@Composable
+fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
+    val view = LocalView.current
+    // Keep the screen on while the phone is being used as a remote.
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // Kept in the view model so a brief reconnect doesn't jump back to the first tab.
+    var tab by remember { mutableStateOf(Tab.entries.getOrElse(vm.selectedTab) { Tab.Trackpad }) }
+    LaunchedEffect(tab) { vm.selectedTab = tab.ordinal }
+    var keyboardOpen by rememberSaveable { mutableStateOf(false) }
+    val status by vm.connection.status.collectAsStateWithLifecycle()
+    val volumeKeys by vm.volumeKeysControlPc.collectAsStateWithLifecycle()
+
+    DisposableEffect(tab) {
+        vm.slidesVisible = tab == Tab.Slides
+        onDispose { vm.slidesVisible = false }
+    }
+    // Back from another tab returns to the trackpad.
+    BackHandler(enabled = tab != Tab.Trackpad) { tab = Tab.Trackpad }
+
+    val send by rememberUpdatedState { e: InputEvent ->
+        when (e) {
+            is InputEvent.Click, is InputEvent.Media -> view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            is InputEvent.Button -> if (e.down) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            else -> Unit
+        }
+        vm.connection.send(e)
+    }
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            TopBar(
+                pcName = state.pc.name,
+                latencyMs = state.latencyMs,
+                status = status,
+                onBack = vm::disconnect,
+                onNowPlaying = { tab = Tab.Media },
+                keyboardOpen = if (tab == Tab.Trackpad) keyboardOpen else null,
+                onKeyboard = { keyboardOpen = it },
+            )
+
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                when (tab) {
+                    Tab.Trackpad -> TrackpadPanel(keyboardOpen, { keyboardOpen = it }, { send(it) })
+                    Tab.Media -> MediaPanel(status, volumeKeys, vm::setVolumeKeysControlPc, { send(it) })
+                    Tab.Slides -> SlidesPanel { send(it) }
+                    Tab.Power -> PowerPanel(state.pc.name, status, { send(it) }, vm.connection::dismissNotice)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            if (!keyboardOpen) {
+                NavigationBar {
+                    Tab.entries.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon, contentDescription = null) },
+                            label = { Text(t.label) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * ‹  [PC] SNOWBOT2 · [app icon] Window title        [keyboard]
+ *    ❚❚ Song - Artist        (or "Encrypted · 3 ms" when nothing is playing)
+ */
+@Composable
+private fun TopBar(
+    pcName: String,
+    latencyMs: Long?,
+    status: PcStatus,
+    onBack: () -> Unit,
+    onNowPlaying: () -> Unit,
+    keyboardOpen: Boolean?,
+    onKeyboard: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceVariant,
+    ) {
+        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(PadIcons.ChevronLeft, "Disconnect") }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(PadIcons.Monitor, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        pcName,
+                        Modifier.widthIn(max = 120.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    status.activeWindow?.let { WindowLabel(it) }
+                }
+                val np = status.nowPlaying
+                if (np != null) {
+                    Row(
+                        Modifier.clickable(onClick = onNowPlaying).padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(if (np.playing) PadIcons.Pause else PadIcons.Play, null, Modifier.size(14.dp), tint = colors.onSurfaceVariant)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            listOf(np.title, np.artist).filter { it.isNotBlank() }.joinToString(" - "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Text(
+                        "Encrypted" + (latencyMs?.let { " · $it ms" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            if (keyboardOpen != null) {
+                IconToggleButton(checked = keyboardOpen, onCheckedChange = onKeyboard) {
+                    Icon(PadIcons.Keyboard, if (keyboardOpen) "Hide keyboard" else "Show keyboard")
+                }
+            } else {
+                Spacer(Modifier.width(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WindowLabel(window: ActiveWindow) {
+    Text(" · ", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val icon = remember(window.iconPng) {
+        window.iconPng?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
+    }
+    if (icon != null) {
+        Image(icon, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+    }
+    Text(
+        window.title,
+        style = MaterialTheme.typography.titleSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** Full-height trackpad with a scroll strip on the right, and Left / Middle / Right buttons. */
+@Composable
+private fun ColumnScope.TrackpadPanel(
+    keyboardOpen: Boolean,
+    setKeyboardOpen: (Boolean) -> Unit,
+    send: (InputEvent) -> Unit,
+) {
+    // Leaving the tab closes the keyboard.
+    DisposableEffect(Unit) { onDispose { setKeyboardOpen(false) } }
+
+    Row(Modifier.weight(1f).fillMaxWidth()) {
+        TouchPad(onEvent = send, modifier = Modifier.weight(1f).fillMaxHeight())
+        Spacer(Modifier.width(8.dp))
+        ScrollStrip(onEvent = send, modifier = Modifier.width(48.dp).fillMaxHeight())
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MouseButtonPad("Left", MouseButton.Left, send, Modifier.weight(3f))
+        MouseButtonPad("", MouseButton.Middle, send, Modifier.weight(1f), description = "Middle")
+        MouseButtonPad("Right", MouseButton.Right, send, Modifier.weight(3f))
+    }
+    // Last, so its Ctrl/Alt/Shift/Win bar sits right on top of the phone keyboard.
+    KeyboardInput(open = keyboardOpen, onClosed = { setKeyboardOpen(false) }, onEvent = send)
+}
+
+@Composable
+private fun TouchPad(onEvent: (InputEvent) -> Unit, modifier: Modifier = Modifier) {
+    val currentOnEvent by rememberUpdatedState(onEvent)
+    val gestures = remember { TrackpadGestures(emit = { currentOnEvent(it) }) }
+    DisposableEffect(gestures) { onDispose { gestures.reset() } }
+
+    Box(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .semantics { contentDescription = "Trackpad" }
+            .pointerInput(gestures) {
+                awaitPointerEventScope {
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val time = event.changes.maxOf { it.uptimeMillis }
+                            val down = event.changes
+                                .filter { it.pressed }
+                                .map {
+                                    TrackpadGestures.Pointer(
+                                        it.id.value,
+                                        it.position.x / density,
+                                        it.position.y / density,
+                                    )
+                                }
+                            gestures.onFrame(time, down)
+                            event.changes.forEach { it.consume() }
+                        }
+                    } finally {
+                        gestures.reset()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Slide to move · tap to click\nTwo fingers: scroll, or tap to right-click\nTap then slide to drag",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/**
+ * Scroll strip on the right edge: slide along it to scroll (same direction as two-finger scrolling),
+ * or tap its top / bottom to scroll one step.
+ */
+@Composable
+private fun ScrollStrip(onEvent: (InputEvent) -> Unit, modifier: Modifier = Modifier) {
+    val currentOnEvent by rememberUpdatedState(onEvent)
+    Box(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .semantics { contentDescription = "Scroll strip" }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    var travel = 0f
+                    var remainder = 0f
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (travel < viewConfiguration.touchSlop) {
+                                // Tap: top third scrolls up a step, bottom third down.
+                                val y = change.position.y / size.height
+                                if (y < 0.4f) currentOnEvent(InputEvent.Scroll(0, 120))
+                                else if (y > 0.6f) currentOnEvent(InputEvent.Scroll(0, -120))
+                            }
+                            change.consume()
+                            break
+                        }
+                        val dy = change.position.y - change.previousPosition.y
+                        travel += kotlin.math.abs(dy)
+                        if (travel >= viewConfiguration.touchSlop) {
+                            val units = dy / density * TrackpadGestures.WHEEL_PER_DP + remainder
+                            val whole = units.roundToInt()
+                            remainder = units - whole
+                            if (whole != 0) currentOnEvent(InputEvent.Scroll(0, whole))
+                        }
+                        change.consume()
+                    }
+                }
+            },
+    ) {
+        Icon(
+            PadIcons.ExpandLess, null,
+            Modifier.align(Alignment.TopCenter).padding(top = 16.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Icon(
+            PadIcons.ExpandMore, null,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Press-and-hold button, so you can drag with one thumb here and a finger on the pad. */
+@Composable
+private fun MouseButtonPad(
+    label: String,
+    button: MouseButton,
+    onEvent: (InputEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    description: String = label,
+) {
+    val currentOnEvent by rememberUpdatedState(onEvent)
+    var pressed by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (pressed) colors.primaryContainer else colors.surfaceVariant)
+            .border(1.dp, colors.outlineVariant, RoundedCornerShape(16.dp))
+            .semantics { contentDescription = "$description mouse button" }
+            .pointerInput(button) {
+                awaitEachGesture {
+                    awaitFirstDown().consume()
+                    pressed = true
+                    currentOnEvent(InputEvent.Button(button, down = true))
+                    try {
+                        waitForUpOrCancellation()?.consume()
+                    } finally {
+                        pressed = false
+                        currentOnEvent(InputEvent.Button(button, down = false))
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
+    }
+}

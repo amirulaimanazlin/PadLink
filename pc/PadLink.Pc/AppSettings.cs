@@ -1,0 +1,42 @@
+using System.Text.Json;
+
+namespace PadLink.Pc;
+
+/// <summary>User settings, stored in %APPDATA%\PadLink\settings.json.</summary>
+internal sealed class AppSettings
+{
+    private static readonly string FilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PadLink", "settings.json");
+
+    /// <summary>Whether paired phones may lock, sleep, sign out, restart or shut down this PC.</summary>
+    public bool AllowPowerControl { get; set; } = true;
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            Log.Write($"Couldn't read settings, using defaults: {ex.Message}");
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Couldn't save settings: {ex.Message}");
+        }
+    }
+}

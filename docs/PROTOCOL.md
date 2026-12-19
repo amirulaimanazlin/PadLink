@@ -1,0 +1,196 @@
+# PadLink protocol
+
+## Step 1 — Discovery (UDP, same Wi-Fi)
+
+| Port  | Direction        | Purpose                                         |
+|-------|------------------|-------------------------------------------------|
+| 47800 | PC → phone       | Beacons (phone listens here)                    |
+| 47801 | phone → PC       | Probes (PC listens here, replies with a beacon) |
+| 47802 | phone → PC (TCP) | Pairing and the encrypted control connection    |
+
+All packets are UTF-8 JSON, one object per datagram.
+
+### Beacon (PC → broadcast:47800, every 1 s; or unicast reply to a probe)
+
+```json
+{ "app": "padlink", "v": 1, "type": "beacon",
+  "id": "3f2a…", "name": "DESKTOP-ABC", "port": 47802 }
+```
+
+- `id` — stable random ID per PC (stored in `%APPDATA%\PadLink\device.json`).
+- `name` — display name (defaults to the computer name).
+- `port` — TCP port of the control channel (used from step 2).
+
+The PC sends to the subnet broadcast address of every active IPv4 interface
+**and** to `255.255.255.255`, so it works on PCs with several adapters.
+
+### Probe (phone → broadcast:47801)
+
+```json
+{ "app": "padlink", "v": 1, "type": "probe" }
+```
+
+Sent when the app opens and every 5 s. The PC answers immediately with a
+unicast beacon to `<phone ip>:47800`, so the phone doesn't wait a full beacon
+interval.
+
+### Online / offline rule (phone)
+
+- A PC is **online** while a beacon was received in the last **3.5 s**.
+- Otherwise it is shown as **offline** (kept in the list with "last seen").
+- The phone uses the beacon packet's source IP as the PC's address.
+
+Packets with a different `app` or a newer major `v` are ignored.
+
+## Step 2 — Pairing and secure connection (TCP 47802)
+
+### Framing
+
+Every message is a frame: a 4-byte big-endian length, then that many bytes
+(max 64 KiB). Handshake frames are UTF-8 JSON in the clear. After a session is
+set up, every frame is AES-256-GCM ciphertext + 16-byte tag (see below).
+
+Binary values in JSON are standard Base64. Crypto: ECDH on P-256 (public keys as
+65-byte uncompressed points), SHA-256, HMAC-SHA256, HKDF-SHA256.
+
+### Pairing (once per phone ↔ PC)
+
+Numeric comparison with a commitment, so a device in the middle can't pick its
+keys to make the 6-digit codes match.
+
+```
+phone → PC  {type:"pair_start", v:1, deviceId, deviceName, commit}   commit = SHA256(phonePub ‖ phoneNonce)
+PC → phone  {type:"pair_pc_key", pcId, pcName, pub, nonce}
+phone → PC  {type:"pair_phone_key", pub, nonce}                      PC checks commit
+```
+
+Both sides then compute
+
+```
+shared     = ECDH(own private, other public)                 (raw X coordinate, 32 bytes)
+transcript = SHA256("padlink-pair-v1" ‖ phonePub ‖ pcPub ‖ phoneNonce ‖ pcNonce)
+code       = big-endian uint32(SHA256("padlink-sas" ‖ transcript)[0..4]) mod 1 000 000, 6 digits
+pairKey    = HKDF(ikm=shared, salt=transcript, info="padlink pairing key", 32 bytes)
+```
+
+The PC shows `code`; the user types it on the phone; the phone compares it with
+its own `code` (3 tries). Then:
+
+```
+phone → PC  {type:"pair_confirm", mac}   mac = HMAC(pairKey, "phone-confirm" ‖ transcript)
+PC → phone  {type:"pair_ok", mac}        mac = HMAC(pairKey, "pc-confirm" ‖ transcript)
+```
+
+Either side may send `{type:"pair_cancel"}` / `{type:"pair_failed", reason}`.
+Both store `pairKey` (PC: DPAPI-protected in `%APPDATA%\PadLink\paired.json`;
+phone: app-private storage). The PC closes the connection after pairing.
+
+### Session (every connection after pairing)
+
+```
+phone → PC  {type:"hello", v:1, deviceId, nonce}                     nonce = 16 random bytes (nP)
+PC → phone  {type:"challenge", pcId, nonce, proof}                   nonce = nC, proof = HMAC(pairKey, "pc-auth" ‖ nP ‖ nC)
+phone → PC  {type:"auth", proof}                                     proof = HMAC(pairKey, "phone-auth" ‖ nP ‖ nC)
+```
+
+If the PC doesn't know the phone it answers `{type:"error", code:"not_paired"}`.
+
+```
+okm        = HKDF(ikm=pairKey, salt=nP ‖ nC, info="padlink session v1", 64 bytes)
+phone→PC key = okm[0..32],  PC→phone key = okm[32..64]
+GCM nonce  = 4 zero bytes ‖ 8-byte big-endian message counter (per direction, from 0)
+```
+
+The counter makes replayed or reordered frames fail to decrypt. The first
+encrypted message is PC → phone `{type:"ready", pcName}`.
+
+### Heartbeat
+
+The phone sends `{type:"ping", id}` every 2 s; the PC answers `{type:"pong", id}`.
+Either side drops the connection after 6 s with nothing received.
+`{type:"bye"}` closes cleanly.
+
+## Step 3 — Trackpad (phone → PC, inside the encrypted session)
+
+| Message | Meaning |
+|---|---|
+| `{type:"move", dx, dy}` | Relative pointer move in PC pixels (ints, clamped to ±4000). |
+| `{type:"scroll", dx, dy}` | Wheel units, 120 = one notch. `dy > 0` scrolls up, `dx > 0` scrolls right (clamped to ±2400). |
+| `{type:"click", button}` | Press and release. `button` is `left`, `right` or `middle`. |
+| `{type:"button", button, down}` | Press (`down:true`) or release (`down:false`) and hold, for drags. |
+
+- The phone turns gestures into these messages (`TrackpadGestures.kt`): slide = move (with
+  speed-based acceleration), tap = left click, two-finger tap = right click, two-finger slide =
+  natural scroll, tap-then-slide = drag. On-screen Left/Right buttons send `button` press/release.
+- Back-to-back `move`s (and `scroll`s) waiting to be sent are merged, so a slow network sends fewer,
+  bigger steps rather than lagging. Order relative to clicks and presses is preserved.
+- The PC injects with `SendInput` (relative moves, so Windows' pointer speed settings still apply).
+  `left` means the primary button, so "swap mouse buttons" is respected. Buttons a phone is holding are
+  released if its session ends. Windows doesn't allow input into apps running as administrator
+  unless PadLink also runs as administrator.
+
+## Step 4 — Keyboard (phone → PC, inside the encrypted session)
+
+| Message | Meaning |
+|---|---|
+| `{type:"text", text}` | Type text as-is, any language or emoji (max 2000 chars). `\n` = Enter, `\t` = Tab. |
+| `{type:"key", key, mods?}` | One key press with modifiers held. `key` is a name below or a single character; `mods` is any of `ctrl`, `alt`, `shift`, `win`. |
+
+Key names: `backspace delete enter tab escape space up down left right home end pageup pagedown
+insert printscreen menu win f1`…`f12`.
+
+- **Phone:** the on-screen keyboard keeps the current word "composing" and keeps replacing it
+  (suggestions, autocorrect, swipe and voice typing). `ImeTextTracker.kt` sends each replacement as
+  the difference: backspaces for the changed end, then the new characters. A hardware keyboard plugged
+  into the phone works too. Ctrl/Alt/Shift/Win on the bar apply to the next key, then switch off.
+- **PC:** text is typed with `KEYEVENTF_UNICODE`, so it doesn't depend on the PC's keyboard layout.
+  A character `key` with modifiers (Ctrl+C) uses the layout's real key (`VkKeyScan`), adding Shift or
+  AltGr when that character needs it. Each message is sent as one `SendInput` batch.
+- `--dry-run-input` (development only) logs input to `log.txt` instead of injecting it.
+
+## Step 5 — Media, volume and presentation remote
+
+Phone → PC:
+
+| Message | Meaning |
+|---|---|
+| `{type:"media", action}` | Media key: `playpause next previous stop volumeup volumedown mute`. |
+| `{type:"volume_set", level}` | Set the speakers' volume, 0–100 (unmutes, like Windows' own slider). |
+
+PC → phone (sent when a phone connects, then whenever the value changes; checked every 0.4 s):
+
+| Message | Meaning |
+|---|---|
+| `{type:"volume", available, level, muted}` | Default speakers' volume. `available:false` if there's no output device. |
+| `{type:"now_playing", title, artist, app, playing}` | Windows' current media session (Spotify, browsers, VLC…). Empty title = nothing playing. |
+
+- Media keys are ordinary Windows keys (`VK_MEDIA_*`, `VK_VOLUME_*`), so they work with any player
+  that supports them, and Windows shows its volume pop-up.
+- Volume is read and set with Core Audio (`IAudioEndpointVolume`); "now playing" comes from
+  `GlobalSystemMediaTransportControlsSessionManager` (needs Windows 10 2004+).
+- The **Slides** tab uses `key` messages: Start = F5, From here = Shift+F5, Black = B, End = Esc,
+  Next/Back = Page Down/Page Up (what presentation clickers send).
+- **Phone volume buttons** (handled in `MainActivity.dispatchKeyEvent`): on the Slides tab they
+  change slides (held-down repeats ignored); elsewhere, if the setting is on, they send
+  `volumeup`/`volumedown`. They're left alone when not connected.
+- Back-to-back `volume_set` messages waiting to be sent are merged (only the latest level matters).
+
+## Step 6 — Power controls and the window in front
+
+Phone → PC:
+
+| Message | Meaning |
+|---|---|
+| `{type:"power", action}` | `lock sleep screenoff signout restart shutdown`. Done at once. |
+
+PC → phone:
+
+| Message | Meaning |
+|---|---|
+| `{type:"power_refused", action}` | Power controls are turned off in the tray menu ("Allow power controls from phones"). |
+| `{type:"active_window", title, app, icon}` | The window in front on the PC; `icon` is a 32 px PNG, base64. Sent on connect and when it changes. |
+
+- The phone asks for confirmation before sign out, restart and shut down; the PC shows nothing and
+  acts straight away.
+- Sign out / restart / shut down use `shutdown.exe` without `/f`, so apps get to ask about unsaved work.
+- Lock = `LockWorkStation`, sleep = `SetSuspendState`, screen off = `SC_MONITORPOWER`.

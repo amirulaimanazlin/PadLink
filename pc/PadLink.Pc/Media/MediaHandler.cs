@@ -1,0 +1,184 @@
+using System.Text.Json;
+using PadLink.Pc.Input;
+using PadLink.Pc.Net;
+using Windows.Media.Control;
+
+namespace PadLink.Pc.Media;
+
+/// <summary>
+/// Media and volume remote: media keys from the phone, and the PC's volume and "now playing"
+/// sent back to connected phones whenever they change. See docs/PROTOCOL.md, "Step 5".
+/// </summary>
+internal sealed class MediaHandler : IDisposable
+{
+    private static readonly Dictionary<string, ushort> MediaKeys = new()
+    {
+        ["playpause"] = 0xB3, // VK_MEDIA_PLAY_PAUSE
+        ["next"] = 0xB0,      // VK_MEDIA_NEXT_TRACK
+        ["previous"] = 0xB1,  // VK_MEDIA_PREV_TRACK
+        ["stop"] = 0xB2,      // VK_MEDIA_STOP
+        ["volumeup"] = 0xAF,  // VK_VOLUME_UP (Windows shows its volume pop-up)
+        ["volumedown"] = 0xAE,
+        ["mute"] = 0xAD,
+    };
+
+    private readonly ControlServer _server;
+    private readonly System.Threading.Timer _timer;
+    private readonly object _lock = new();
+    private GlobalSystemMediaTransportControlsSessionManager? _sessions;
+    private object? _volume;     // last state sent, as an anonymous message object
+    private object? _nowPlaying;
+    private object? _window;
+    private string _volumeKey = "", _nowPlayingKey = "", _windowKey = "";
+    private int _ticking, _tick;
+
+    public MediaHandler(ControlServer server)
+    {
+        _server = server;
+        server.MessageReceived += OnMessage;
+        server.PhoneConnected += OnPhoneConnected;
+        _timer = new System.Threading.Timer(_ => _ = TickAsync(), null, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(400));
+    }
+
+    public void Dispose() => _timer.Dispose();
+
+    private void OnMessage(ConnectedPhone phone, JsonElement message)
+    {
+        switch (Json.Type(message))
+        {
+            case "media":
+                if (message.TryGetProperty("action", out var a) && a.GetString() is { } action &&
+                    MediaKeys.TryGetValue(action, out var vk))
+                {
+                    NativeInput.Keys([NativeInput.VirtualKey(vk, false, true), NativeInput.VirtualKey(vk, true, true)]);
+                    _ = TickAsync(); // report the new volume / track straight away
+                }
+                break;
+            case "volume_set":
+                if (message.TryGetProperty("level", out var l) && l.TryGetInt32(out int level))
+                {
+                    if (NativeInput.DryRun) Log.Write($"[dry-run] volume_set {level}");
+                    else SystemVolume.Set(level);
+                    _ = TickAsync();
+                }
+                break;
+        }
+    }
+
+    private void OnPhoneConnected(ConnectedPhone phone)
+    {
+        object? volume, nowPlaying, window;
+        lock (_lock) (volume, nowPlaying, window) = (_volume, _nowPlaying, _window);
+        _ = SendAsync(phone, volume ?? VolumeMessage());
+        if (nowPlaying is not null) _ = SendAsync(phone, nowPlaying);
+        if (window is not null) _ = SendAsync(phone, window);
+        _ = TickAsync();
+    }
+
+    private async Task TickAsync()
+    {
+        if (_server.Connected.Count == 0) return;
+        if (Interlocked.Exchange(ref _ticking, 1) == 1) return;
+        try
+        {
+            var volume = VolumeMessage();
+            Publish(volume, ref _volume, ref _volumeKey);
+
+            var (title, app, icon) = ActiveWindow.Get();
+            Publish(new { type = "active_window", title, app, icon }, ref _window, ref _windowKey);
+
+            // "Now playing" is slower to read; every other tick is plenty.
+            if (_tick++ % 2 == 0) Publish(await NowPlayingMessageAsync(), ref _nowPlaying, ref _nowPlayingKey);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Media status failed: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            Volatile.Write(ref _ticking, 0);
+        }
+    }
+
+    /// <summary>Sends <paramref name="message"/> to every phone if it differs from what was sent last.</summary>
+    private void Publish(object message, ref object? last, ref string lastKey)
+    {
+        var key = JsonSerializer.Serialize(message);
+        lock (_lock)
+        {
+            if (key == lastKey) return;
+            lastKey = key;
+            last = message;
+        }
+        foreach (var phone in _server.Connected) _ = SendAsync(phone, message);
+    }
+
+    private static object VolumeMessage() =>
+        SystemVolume.Get() is { } v
+            ? new { type = "volume", available = true, level = v.Level, muted = v.Muted }
+            : new { type = "volume", available = false, level = 0, muted = false };
+
+    private async Task<object> NowPlayingMessageAsync()
+    {
+        try
+        {
+            _sessions ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            var session = _sessions.GetCurrentSession();
+            if (session is not null)
+            {
+                var props = await session.TryGetMediaPropertiesAsync();
+                var status = session.GetPlaybackInfo()?.PlaybackStatus;
+                return new
+                {
+                    type = "now_playing",
+                    title = props?.Title ?? "",
+                    artist = props?.Artist ?? "",
+                    app = FriendlyAppName(session.SourceAppUserModelId),
+                    playing = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
+                };
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Media sessions can vanish mid-read; report nothing playing.
+        }
+        return new { type = "now_playing", title = "", artist = "", app = "", playing = false };
+    }
+
+    private static readonly Dictionary<string, string> KnownApps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SpotifyMusic"] = "Spotify",
+        ["ZuneMusic"] = "Media Player",
+        ["ZuneVideo"] = "Films & TV",
+        ["msedge"] = "Edge",
+        ["chrome"] = "Chrome",
+        ["firefox"] = "Firefox",
+        ["vlc"] = "VLC",
+    };
+
+    /// <summary>"Spotify.exe" → "Spotify", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" → "Spotify".</summary>
+    internal static string FriendlyAppName(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return "";
+        var name = id.Split('!')[0].Split('_')[0];
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        var dot = name.LastIndexOf('.');
+        if (dot >= 0 && dot < name.Length - 1) name = name[(dot + 1)..];
+        if (KnownApps.TryGetValue(name, out var known)) return known;
+        if (name.Length > 0) name = char.ToUpperInvariant(name[0]) + name[1..];
+        // Some apps (e.g. Firefox) register with a random-looking hex ID.
+        return name.Length >= 12 && name.All(Uri.IsHexDigit) ? "" : name;
+    }
+
+    private static async Task SendAsync(ConnectedPhone phone, object message)
+    {
+        try
+        {
+            await phone.SendAsync(message);
+        }
+        catch (Exception)
+        {
+            // The session is ending; its own loop reports that.
+        }
+    }
+}
