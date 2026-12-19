@@ -12,6 +12,19 @@ data class PcStatus(
     val notice: String? = null,
     /** The window in front on the PC. */
     val activeWindow: ActiveWindow? = null,
+    /** The PC's open windows, front to back (null until asked for). */
+    val windows: List<PcWindow>? = null,
+    /** App icons (PNG bytes) by the key `windows` refers to; sent once per app. */
+    val appIcons: Map<String, ByteArray> = emptyMap(),
+)
+
+data class PcWindow(
+    val id: Long,
+    val title: String,
+    val app: String,
+    val iconKey: String,
+    val active: Boolean,
+    val minimized: Boolean,
 )
 
 /** [iconPng] is the app's icon as PNG bytes, or null. */
@@ -40,10 +53,30 @@ internal fun PcStatus.apply(message: JSONObject, nowMs: Long = 0L): PcStatus? = 
         activeWindow = ActiveWindow(
             title = message.optString("title").take(200),
             app = message.optString("app").take(80),
-            iconPng = message.optString("icon").takeIf { it.isNotEmpty() && it.length < 64_000 }
-                ?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() },
+            iconPng = decodePng(message.optString("icon")),
         ).takeIf { it.title.isNotBlank() }
     )
+    "windows" -> copy(windows = message.optJSONArray("items")?.let { items ->
+        (0 until minOf(items.length(), 60)).mapNotNull { i ->
+            val w = items.optJSONObject(i) ?: return@mapNotNull null
+            PcWindow(
+                id = w.optLong("id"),
+                title = w.optString("title").take(200),
+                app = w.optString("app").take(80),
+                iconKey = w.optString("icon").take(40),
+                active = w.optBoolean("active"),
+                minimized = w.optBoolean("minimized"),
+            ).takeIf { it.id != 0L }
+        }
+    } ?: emptyList())
+    "app_icon" -> {
+        val key = message.optString("key").take(40)
+        val png = decodePng(message.optString("icon"))
+        if (key.isEmpty() || png == null || appIcons.size >= 200) this else copy(appIcons = appIcons + (key to png))
+    }
     "power_refused" -> copy(notice = "Power controls are turned off on the PC. Turn them on from PadLink's tray icon menu.")
     else -> null
 }
+
+private fun decodePng(b64: String): ByteArray? =
+    b64.takeIf { it.isNotEmpty() && it.length < 64_000 }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }

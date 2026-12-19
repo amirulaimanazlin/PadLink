@@ -49,7 +49,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import android.widget.Toast
+import com.padlink.app.input.PhoneClipboard
+import com.padlink.app.net.Clip
+import com.padlink.app.net.ClipEvent
+import com.padlink.app.net.ClipKind
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.padlink.app.MainViewModel
+import com.padlink.app.TrackpadSettings
 import com.padlink.app.input.TrackpadGestures
 import com.padlink.app.net.ActiveWindow
 import com.padlink.app.net.ConnectionState
@@ -69,6 +76,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     Trackpad("Trackpad", PadIcons.Mouse),
     Media("Media", PadIcons.MusicNote),
     Slides("Slides", PadIcons.Slideshow),
+    Apps("Apps", PadIcons.Apps),
     Power("Power", PadIcons.Power),
 }
 
@@ -91,6 +99,28 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     var keyboardOpen by rememberSaveable { mutableStateOf(false) }
     val status by vm.connection.status.collectAsStateWithLifecycle()
     val volumeKeys by vm.volumeKeysControlPc.collectAsStateWithLifecycle()
+    val trackpad by vm.trackpad.collectAsStateWithLifecycle()
+
+    // Clipboard: content from the PC goes straight onto the phone's clipboard.
+    val context = LocalContext.current
+    var clipboardOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var lastFromPc by remember { mutableStateOf<Clip?>(null) }
+    var clipMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        vm.connection.clipEvents.collect { e ->
+            clipMessage = when (e) {
+                is ClipEvent.Received -> {
+                    runCatching { PhoneClipboard.write(context, e.clip) }
+                    lastFromPc = e.clip
+                    if (e.clip is Clip.Image) "Picture copied from the PC." else "Text copied from the PC."
+                }
+                ClipEvent.PcClipboardEmpty -> "The PC's clipboard is empty (or holds files, which aren't sent)."
+                is ClipEvent.SavedOnPc -> if (e.kind == ClipKind.Image) "Picture is on the PC's clipboard." else "Text is on the PC's clipboard."
+            }
+            if (!clipboardOpen) Toast.makeText(context, clipMessage, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     DisposableEffect(tab) {
         vm.slidesVisible = tab == Tab.Slides
@@ -118,16 +148,26 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                 onNowPlaying = { tab = Tab.Media },
                 keyboardOpen = if (tab == Tab.Trackpad) keyboardOpen else null,
                 onKeyboard = { keyboardOpen = it },
+                onClipboard = { clipMessage = null; clipboardOpen = true },
+                onSettings = { settingsOpen = true },
             )
 
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 when (tab) {
-                    Tab.Trackpad -> TrackpadPanel(keyboardOpen, { keyboardOpen = it }, { send(it) })
+                    Tab.Trackpad -> TrackpadPanel(trackpad, keyboardOpen, { keyboardOpen = it }, { send(it) })
                     Tab.Media -> MediaPanel(status, volumeKeys, vm::setVolumeKeysControlPc, { send(it) })
                     Tab.Slides -> SlidesPanel { send(it) }
+                    Tab.Apps -> AppsPanel(status) { send(it) }
                     Tab.Power -> PowerPanel(state.pc.name, status, { send(it) }, vm.connection::dismissNotice)
                 }
                 Spacer(Modifier.height(12.dp))
+            }
+
+            if (settingsOpen) {
+                SettingsSheet(trackpad, vm::setTrackpad, volumeKeys, vm::setVolumeKeysControlPc, onDismiss = { settingsOpen = false })
+            }
+            if (clipboardOpen) {
+                ClipboardSheet(lastFromPc, clipMessage, { clipMessage = it }, { send(it) }, onDismiss = { clipboardOpen = false })
             }
 
             if (!keyboardOpen) {
@@ -159,6 +199,8 @@ private fun TopBar(
     onNowPlaying: () -> Unit,
     keyboardOpen: Boolean?,
     onKeyboard: (Boolean) -> Unit,
+    onClipboard: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -207,6 +249,8 @@ private fun TopBar(
                     )
                 }
             }
+            IconButton(onClick = onClipboard) { Icon(PadIcons.Clipboard, "Clipboard") }
+            IconButton(onClick = onSettings) { Icon(PadIcons.Settings, "Settings") }
             if (keyboardOpen != null) {
                 IconToggleButton(checked = keyboardOpen, onCheckedChange = onKeyboard) {
                     Icon(PadIcons.Keyboard, if (keyboardOpen) "Hide keyboard" else "Show keyboard")
@@ -239,6 +283,7 @@ private fun WindowLabel(window: ActiveWindow) {
 /** Full-height trackpad with a scroll strip on the right, and Left / Middle / Right buttons. */
 @Composable
 private fun ColumnScope.TrackpadPanel(
+    settings: TrackpadSettings,
     keyboardOpen: Boolean,
     setKeyboardOpen: (Boolean) -> Unit,
     send: (InputEvent) -> Unit,
@@ -246,26 +291,41 @@ private fun ColumnScope.TrackpadPanel(
     // Leaving the tab closes the keyboard.
     DisposableEffect(Unit) { onDispose { setKeyboardOpen(false) } }
 
+    // Left-handed: the scroll strip and the buttons swap sides.
     Row(Modifier.weight(1f).fillMaxWidth()) {
-        TouchPad(onEvent = send, modifier = Modifier.weight(1f).fillMaxHeight())
-        Spacer(Modifier.width(8.dp))
-        ScrollStrip(onEvent = send, modifier = Modifier.width(48.dp).fillMaxHeight())
+        if (settings.leftHanded) {
+            ScrollStrip(settings, onEvent = send, modifier = Modifier.width(48.dp).fillMaxHeight())
+            Spacer(Modifier.width(8.dp))
+        }
+        TouchPad(settings, onEvent = send, modifier = Modifier.weight(1f).fillMaxHeight())
+        if (!settings.leftHanded) {
+            Spacer(Modifier.width(8.dp))
+            ScrollStrip(settings, onEvent = send, modifier = Modifier.width(48.dp).fillMaxHeight())
+        }
     }
 
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MouseButtonPad("Left", MouseButton.Left, send, Modifier.weight(3f))
+        val (first, last) = if (settings.leftHanded) MouseButton.Right to MouseButton.Left else MouseButton.Left to MouseButton.Right
+        MouseButtonPad(first.name, first, send, Modifier.weight(3f))
         MouseButtonPad("", MouseButton.Middle, send, Modifier.weight(1f), description = "Middle")
-        MouseButtonPad("Right", MouseButton.Right, send, Modifier.weight(3f))
+        MouseButtonPad(last.name, last, send, Modifier.weight(3f))
     }
     // Last, so its Ctrl/Alt/Shift/Win bar sits right on top of the phone keyboard.
     KeyboardInput(open = keyboardOpen, onClosed = { setKeyboardOpen(false) }, onEvent = send)
 }
 
 @Composable
-private fun TouchPad(onEvent: (InputEvent) -> Unit, modifier: Modifier = Modifier) {
+private fun TouchPad(settings: TrackpadSettings, onEvent: (InputEvent) -> Unit, modifier: Modifier = Modifier) {
     val currentOnEvent by rememberUpdatedState(onEvent)
-    val gestures = remember { TrackpadGestures(emit = { currentOnEvent(it) }) }
+    val gestures = remember(settings) {
+        TrackpadGestures(
+            emit = { currentOnEvent(it) },
+            sensitivity = TrackpadGestures.DEFAULT_SENSITIVITY * settings.pointerSpeed,
+            scrollSpeed = settings.scrollSpeed,
+            naturalScroll = settings.naturalScroll,
+        )
+    }
     DisposableEffect(gestures) { onDispose { gestures.reset() } }
 
     Box(
@@ -312,14 +372,15 @@ private fun TouchPad(onEvent: (InputEvent) -> Unit, modifier: Modifier = Modifie
  * or tap its top / bottom to scroll one step.
  */
 @Composable
-private fun ScrollStrip(onEvent: (InputEvent) -> Unit, modifier: Modifier = Modifier) {
+private fun ScrollStrip(settings: TrackpadSettings, onEvent: (InputEvent) -> Unit, modifier: Modifier = Modifier) {
     val currentOnEvent by rememberUpdatedState(onEvent)
+    val factor = TrackpadGestures.WHEEL_PER_DP * settings.scrollSpeed * (if (settings.naturalScroll) 1f else -1f)
     Box(
         modifier
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .semantics { contentDescription = "Scroll strip" }
-            .pointerInput(Unit) {
+            .pointerInput(factor) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
@@ -341,7 +402,7 @@ private fun ScrollStrip(onEvent: (InputEvent) -> Unit, modifier: Modifier = Modi
                         val dy = change.position.y - change.previousPosition.y
                         travel += kotlin.math.abs(dy)
                         if (travel >= viewConfiguration.touchSlop) {
-                            val units = dy / density * TrackpadGestures.WHEEL_PER_DP + remainder
+                            val units = dy / density * factor + remainder
                             val whole = units.roundToInt()
                             remainder = units - whole
                             if (whole != 0) currentOnEvent(InputEvent.Scroll(0, whole))

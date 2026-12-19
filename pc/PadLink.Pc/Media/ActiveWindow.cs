@@ -21,12 +21,22 @@ internal static class ActiveWindow
         string title = sb.ToString();
 
         GetWindowThreadProcessId(hwnd, out uint pid);
-        string app = "", icon = "";
+        var (app, path) = AppFor(pid);
+        string icon = path is null ? "" : IconFor(path);
+        if (title.Length == 0) title = app;
+        return (title.Length > 200 ? title[..200] : title, app, icon);
+    }
+
+    /// <summary>The app's friendly name ("Google Chrome") and exe path, for process <paramref name="pid"/>.</summary>
+    internal static (string App, string? Path) AppFor(uint pid)
+    {
+        string app = "";
+        string? path = null;
         try
         {
             using var process = Process.GetProcessById((int)pid);
             app = process.ProcessName;
-            string? path = ProcessPath(pid);
+            path = ProcessPath(pid);
             if (path is not null)
             {
                 try
@@ -35,18 +45,17 @@ internal static class ActiveWindow
                     if (!string.IsNullOrWhiteSpace(info.FileDescription)) app = info.FileDescription!;
                 }
                 catch (Exception) { }
-                icon = IconFor(path);
             }
         }
         catch (Exception)
         {
-            // The process exited, or belongs to another user / is elevated: title only.
+            // The process exited, or belongs to another user / is elevated: name unknown.
         }
-        if (title.Length == 0) title = app;
-        return (title.Length > 200 ? title[..200] : title, app, icon);
+        return (app, path);
     }
 
-    private static string IconFor(string exePath)
+    /// <summary>The exe's icon as a 32 px PNG, Base64 ("" if none). Cached.</summary>
+    internal static string IconFor(string exePath)
     {
         lock (IconCache)
         {

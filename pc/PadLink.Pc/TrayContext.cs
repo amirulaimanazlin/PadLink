@@ -45,6 +45,8 @@ internal sealed class TrayContext : ApplicationContext
         _ = new Input.KeyboardHandler(_server);
         _media = new Media.MediaHandler(_server);
         _ = new Power.PowerHandler(_server, _settings);
+        _ = new Apps.AppSwitcher(_server);
+        _ = new Clipboard.ClipboardHandler(_server, OnUi);
 
         _statusItem = new ToolStripMenuItem { Enabled = false };
         _connectedItem = new ToolStripMenuItem { Enabled = false };
@@ -72,6 +74,16 @@ internal sealed class TrayContext : ApplicationContext
             _settings.Save();
         };
         menu.Items.Add(powerItem);
+        var startupItem = new ToolStripMenuItem("Start with Windows")
+        {
+            Checked = StartWithWindows.IsOn,
+            ToolTipText = "Start PadLink in the tray when you sign in, so your phone can always find this PC",
+        };
+        startupItem.Click += (_, _) =>
+        {
+            if (StartWithWindows.Set(!startupItem.Checked)) startupItem.Checked = StartWithWindows.IsOn;
+        };
+        menu.Items.Add(startupItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => ExitThread()));
         menu.Opening += (_, _) =>

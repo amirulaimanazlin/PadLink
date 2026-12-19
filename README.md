@@ -27,11 +27,16 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
 - [x] **Step 6 — Power and layout:** a Power tab locks, sleeps, turns off the screen, signs out,
   restarts or shuts down the PC (the last three ask for confirmation on the phone first). The top bar shows the window in front on the PC and what's playing; the trackpad has a
   scroll strip and Left / Middle / Right buttons; Ctrl/Alt/Shift/Win sit above the phone keyboard.
-- [ ] Step 7 — App switcher and web/browser remote
-- [ ] Step 8 — Clipboard sync (text and images, both ways)
-- [ ] Step 9 — Air mouse (move the pointer by tilting the phone)
-- [ ] Step 10 — Polish: settings (pointer speed, scroll speed and direction, left-handed), start
-      with Windows
+- [x] **Step 7 — Apps and browser:** an Apps tab lists the PC's open windows (with their icons) to
+      switch to, minimise or close, and a Browser remote opens an address or search in the PC's
+      browser, with back/forward/reload, tabs, zoom, find, full screen and page scrolling.
+- [x] **Step 8 — Clipboard:** the clipboard button in the top bar copies the phone's clipboard (text
+      or a picture) to the PC, or pastes it there straight away, and fetches the PC's clipboard onto
+      the phone. Only when you tap: nothing is shared automatically.
+- ~~Step 9 — Air mouse~~ (skipped)
+- [x] **Step 10 — Settings:** the gear in the top bar sets pointer speed, scroll speed, natural or
+      classic scrolling, left-handed layout and the volume buttons. On the PC, the tray menu has
+      "Start with Windows" and "Allow power controls from phones".
 
 ## Run the PC app
 

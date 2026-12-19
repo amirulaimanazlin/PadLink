@@ -85,6 +85,51 @@ class TrackpadGesturesTest {
         assertEquals(0, scrolls().sumOf { it.dx })
     }
 
+    /** Total vertical scroll for two fingers moving up 100 dp with the given settings. */
+    private fun scrollUp100(scrollSpeed: Float, natural: Boolean): Int {
+        val out = mutableListOf<InputEvent>()
+        val gg = TrackpadGestures(emit = { out += it }, scrollSpeed = scrollSpeed, naturalScroll = natural)
+        var time = 1_000L
+        gg.onFrame(time, listOf(Pointer(1, 100f, 300f), Pointer(2, 160f, 300f)))
+        for (i in 1..10) {
+            time += 16
+            gg.onFrame(time, listOf(Pointer(1, 100f, 300f - i * 10), Pointer(2, 160f, 300f - i * 10)))
+        }
+        gg.onFrame(time + 16, emptyList())
+        return out.filterIsInstance<InputEvent.Scroll>().sumOf { it.dy }
+    }
+
+    @Test fun classicScrollingGoesTheOtherWay() {
+        val natural = scrollUp100(1f, natural = true)
+        val classic = scrollUp100(1f, natural = false)
+        assertTrue("natural=$natural classic=$classic", natural < 0 && classic > 0)
+        assertTrue(kotlin.math.abs(natural + classic) <= 2)
+    }
+
+    @Test fun scrollSpeedScalesScrolling() {
+        val normal = scrollUp100(1f, natural = true)
+        val double = scrollUp100(2f, natural = true)
+        assertTrue("normal=$normal double=$double", kotlin.math.abs(double - 2 * normal) <= 4)
+    }
+
+    @Test fun pointerSpeedScalesMovement() {
+        fun total(sensitivity: Float): Int {
+            val out = mutableListOf<InputEvent>()
+            val gg = TrackpadGestures(emit = { out += it }, sensitivity = sensitivity)
+            var time = 1_000L
+            gg.onFrame(time, listOf(Pointer(1, 0f, 0f)))
+            for (i in 1..20) {
+                time += 16
+                gg.onFrame(time, listOf(Pointer(1, i * 5f, 0f)))
+            }
+            gg.onFrame(time + 16, emptyList())
+            return out.filterIsInstance<InputEvent.Move>().sumOf { it.dx }
+        }
+        val normal = total(TrackpadGestures.DEFAULT_SENSITIVITY)
+        val slow = total(TrackpadGestures.DEFAULT_SENSITIVITY * 0.5f)
+        assertTrue("normal=$normal slow=$slow", slow < normal * 0.6 && slow > normal * 0.4)
+    }
+
     @Test fun twoFingersLeftScrollsRight() {
         frame(Pointer(1, 300f, 100f), Pointer(2, 300f, 160f))
         for (i in 1..10) frame(Pointer(1, 300f - i * 10, 100f), Pointer(2, 300f - i * 10, 160f))

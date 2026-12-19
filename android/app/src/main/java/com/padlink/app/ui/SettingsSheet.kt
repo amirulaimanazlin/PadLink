@@ -1,0 +1,104 @@
+package com.padlink.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.padlink.app.TrackpadSettings
+import kotlin.math.roundToInt
+
+/** Trackpad and remote preferences. Changes apply straight away and are remembered. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(
+    trackpad: TrackpadSettings,
+    onTrackpad: (TrackpadSettings) -> Unit,
+    volumeKeys: Boolean,
+    onVolumeKeys: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Settings", style = MaterialTheme.typography.titleLarge)
+
+            SpeedSlider("Pointer speed", trackpad.pointerSpeed) { onTrackpad(trackpad.copy(pointerSpeed = it)) }
+            SpeedSlider("Scroll speed", trackpad.scrollSpeed) { onTrackpad(trackpad.copy(scrollSpeed = it)) }
+            SwitchRow(
+                "Natural scrolling",
+                "Content follows your fingers, like on a phone. Off: like a mouse wheel.",
+                trackpad.naturalScroll,
+            ) { onTrackpad(trackpad.copy(naturalScroll = it)) }
+            SwitchRow(
+                "Left-handed",
+                "Puts the scroll strip on the left and swaps the Left / Right buttons' places.",
+                trackpad.leftHanded,
+            ) { onTrackpad(trackpad.copy(leftHanded = it)) }
+            SwitchRow(
+                "Volume buttons control the PC",
+                "On the Slides tab they always change slides.",
+                volumeKeys,
+                onVolumeKeys,
+            )
+            TextButton(onClick = { onTrackpad(TrackpadSettings(leftHanded = trackpad.leftHanded)) }) {
+                Text("Reset speeds and scrolling")
+            }
+            Text(
+                "\"Start with Windows\" and \"Allow power controls\" are in PadLink's tray icon menu on the PC.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpeedSlider(label: String, value: Float, onChange: (Float) -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth()) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text("${(value * 100).roundToInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = value,
+            onValueChange = { onChange((it * 20).roundToInt() / 20f) }, // steps of 5%
+            valueRange = TrackpadSettings.MIN_SPEED..TrackpadSettings.MAX_SPEED,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    // The whole row toggles, not just the switch.
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}

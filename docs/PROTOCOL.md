@@ -194,3 +194,56 @@ PC → phone:
   acts straight away.
 - Sign out / restart / shut down use `shutdown.exe` without `/f`, so apps get to ask about unsaved work.
 - Lock = `LockWorkStation`, sleep = `SetSuspendState`, screen off = `SC_MONITORPOWER`.
+
+## Step 7 — App switcher and browser remote
+
+Phone → PC:
+
+| Message | Meaning |
+|---|---|
+| `{type:"windows_list"}` | Asks for the open windows (the phone asks every 2 s while the list is on screen). |
+| `{type:"window_action", id, action}` | `focus`, `minimize` or `close` the window `id` from the list. |
+| `{type:"open_url", url}` | Opens an address in the default browser. **Only `http`/`https`**, ≤ 2000 chars; anything else is refused, so a phone can't start programs. |
+
+PC → phone:
+
+| Message | Meaning |
+|---|---|
+| `{type:"app_icon", key, icon}` | An app's icon (32 px PNG, base64), sent once per app per connection, before the first list that uses it. |
+| `{type:"windows", items:[{id, title, app, icon, active, minimized}]}` | The windows Alt+Tab would show (max 40). `icon` is an `app_icon` key. |
+
+- Windows are listed like Alt+Tab does: visible, unowned, titled, not tool windows, not cloaked
+  (suspended Store apps, other virtual desktops). PadLink's own windows are left out.
+- `window_action` only acts on a window that passes the same checks, not on any handle sent.
+  Close = `WM_CLOSE` (like clicking ×, so apps can still ask to save). Focus restores a minimised
+  window and uses a zero-length mouse move so Windows allows bringing it to the front.
+- The browser remote's buttons are ordinary `key` messages (Alt+Left, F5, Ctrl+T, Ctrl+W,
+  Ctrl+Shift+T, Ctrl+Tab, Ctrl+L, Ctrl+−/0/=, Ctrl+F, F11, Home/End, Page Up/Down). What's typed in
+  the address box becomes `https://…`, or a web search if it doesn't look like an address.
+
+## Step 8 — Clipboard sync
+
+Both ways, only on request.
+
+| Message | Direction | Meaning |
+|---|---|---|
+| `{type:"clip_get"}` | phone → PC | Send me your clipboard. |
+| `{type:"clip_part", id, kind, index, count, data, paste}` | both | One piece of a clip. `kind` = `text` or `image` (PNG, base64). |
+| `{type:"clip_empty"}` | PC → phone | The PC's clipboard has no text or picture (e.g. it holds files). |
+| `{type:"clip_saved", kind}` | PC → phone | The phone's clip is now on the PC's clipboard. |
+
+- Clips are split so every message fits a 64 KiB frame: 8 000 text characters (safe even if every
+  one is JSON-escaped as `\uXXXX`) or 40 000 base64 characters per part. Limits: 1 000 000 text
+  characters, 20 000 000 base64 characters (~15 MB) per picture. A new `id` replaces an unfinished
+  transfer.
+- `paste:true` (phone → PC) presses Ctrl+V after setting the clipboard.
+- The phone scales pictures larger than 2560 px down before sending. Pictures from the PC are
+  saved in the app's cache and put on the phone's clipboard through a `FileProvider` URI.
+
+## Step 10 — Settings
+
+- Phone (remembered on the phone): pointer speed and scroll speed (40–250 % of the defaults),
+  natural or classic scrolling (also for the scroll strip), left-handed (scroll strip on the left,
+  Left/Right buttons swapped), volume buttons control the PC.
+- PC (tray menu): **Start with Windows** writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\PadLink`
+  (this user only, no admin needed); **Allow power controls from phones**.

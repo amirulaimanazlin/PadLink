@@ -20,6 +20,15 @@ sealed interface InputEvent {
     /** Sets the PC's volume, 0–100. */
     data class VolumeSet(val level: Int) : InputEvent
     data class Power(val action: PowerAction) : InputEvent
+    /** Asks the PC for its open windows (it answers with `windows`). */
+    data object WindowsList : InputEvent
+    data class WindowAction(val id: Long, val action: WindowCommand) : InputEvent
+    /** Opens an http(s) address in the PC's default browser. */
+    data class OpenUrl(val url: String) : InputEvent
+    /** One piece of clipboard content for the PC; [paste] = press Ctrl+V once it's all there. */
+    data class ClipPart(val id: Long, val kind: ClipKind, val index: Int, val count: Int, val data: String, val paste: Boolean) : InputEvent
+    /** Asks for the PC's clipboard (answered with `clip_part`s or `clip_empty`). */
+    data object ClipGet : InputEvent
 }
 
 enum class PowerAction(val wire: String, val label: String, val needsConfirm: Boolean) {
@@ -34,6 +43,8 @@ enum class PowerAction(val wire: String, val label: String, val needsConfirm: Bo
         fun fromWire(s: String) = entries.firstOrNull { it.wire == s }
     }
 }
+
+enum class WindowCommand(val wire: String) { Focus("focus"), Minimize("minimize"), Close("close") }
 
 enum class MediaAction(val wire: String) {
     PlayPause("playpause"), Next("next"), Previous("previous"), Stop("stop"),
@@ -58,6 +69,12 @@ internal fun InputEvent.toJson(): JSONObject = when (this) {
     is InputEvent.Media -> JSONObject().put("type", "media").put("action", action.wire)
     is InputEvent.VolumeSet -> JSONObject().put("type", "volume_set").put("level", level.coerceIn(0, 100))
     is InputEvent.Power -> JSONObject().put("type", "power").put("action", action.wire)
+    InputEvent.WindowsList -> JSONObject().put("type", "windows_list")
+    is InputEvent.WindowAction -> JSONObject().put("type", "window_action").put("id", id).put("action", action.wire)
+    is InputEvent.OpenUrl -> JSONObject().put("type", "open_url").put("url", url)
+    is InputEvent.ClipPart -> JSONObject().put("type", "clip_part").put("id", id).put("kind", kind.wire)
+        .put("index", index).put("count", count).put("data", data).put("paste", paste)
+    InputEvent.ClipGet -> JSONObject().put("type", "clip_get")
 }
 
 /**

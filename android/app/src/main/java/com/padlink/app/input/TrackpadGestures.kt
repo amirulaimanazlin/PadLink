@@ -20,7 +20,11 @@ import kotlin.math.roundToInt
  */
 class TrackpadGestures(
     private val emit: (InputEvent) -> Unit,
-    private val sensitivity: Float = 1.4f,
+    private val sensitivity: Float = DEFAULT_SENSITIVITY,
+    /** Multiplies two-finger scrolling (1 = default). */
+    private val scrollSpeed: Float = 1f,
+    /** True: content follows your fingers (like a phone). False: like a mouse wheel / classic trackpad. */
+    private val naturalScroll: Boolean = true,
 ) {
     data class Pointer(val id: Long, val x: Float, val y: Float)
 
@@ -156,8 +160,9 @@ class TrackpadGestures(
 
     private fun scroll(dxDp: Float, dyDp: Float) {
         // Natural scrolling: fingers up => wheel down (negative); fingers left => wheel right (positive).
-        val fy = dyDp * WHEEL_PER_DP + remScrollY
-        val fx = -dxDp * WHEEL_PER_DP + remScrollX
+        val dir = if (naturalScroll) 1f else -1f
+        val fy = dir * dyDp * WHEEL_PER_DP * scrollSpeed + remScrollY
+        val fx = -dir * dxDp * WHEEL_PER_DP * scrollSpeed + remScrollX
         // Mostly-vertical swipes shouldn't drift sideways, and vice versa.
         val (sx, sy) = when {
             abs(fy) > abs(fx) * 2 -> 0f to fy
@@ -179,6 +184,7 @@ class TrackpadGestures(
         const val TAP_DRAG_RADIUS_DP = 40f
         const val ACCELERATION = 1.2f
         const val MAX_ACCEL_SPEED = 2.5f // dp/ms
+        const val DEFAULT_SENSITIVITY = 1.4f
         const val WHEEL_PER_DP = 3f // 120 = one notch ≈ 40 dp of finger travel
     }
 }

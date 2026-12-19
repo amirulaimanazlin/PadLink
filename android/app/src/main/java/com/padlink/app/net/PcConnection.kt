@@ -11,7 +11,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -71,6 +74,10 @@ class PcConnection(private val store: PairingStore, private val scope: Coroutine
     @Volatile private var channel: SecureChannel? = null
     @Volatile private var codeEntry: CompletableDeferred<String?>? = null
     @Volatile private var inputs: Channel<InputEvent>? = null
+
+    private val _clipEvents = MutableSharedFlow<ClipEvent>(extraBufferCapacity = 8)
+    /** Clipboard content from the PC, and confirmations that the PC saved ours. */
+    val clipEvents: SharedFlow<ClipEvent> = _clipEvents.asSharedFlow()
 
     /** Clears [PcStatus.notice] once the user has seen it. */
     fun dismissNotice() {
@@ -301,6 +308,7 @@ class PcConnection(private val store: PairingStore, private val scope: Coroutine
         set(ConnectionState.Connected(pc, latencyMs = null))
 
         val pingsSent = ConcurrentHashMap<Long, Long>()
+        val clips = ClipAssembler()
         coroutineScope {
             val sender = launch {
                 val batch = ArrayList<InputEvent>()
@@ -339,6 +347,10 @@ class PcConnection(private val store: PairingStore, private val scope: Coroutine
                             pingsSent.keys.removeAll { it < message.optLong("id") }
                         }
                         "bye" -> throw PcError("${pc.name} closed the connection.")
+                        "clip_part" -> clips.add(message)?.let { _clipEvents.tryEmit(ClipEvent.Received(it)) }
+                        "clip_empty" -> _clipEvents.tryEmit(ClipEvent.PcClipboardEmpty)
+                        "clip_saved" -> ClipKind.entries.firstOrNull { it.wire == message.optString("kind") }
+                            ?.let { _clipEvents.tryEmit(ClipEvent.SavedOnPc(it)) }
                         else -> _status.value.apply(message, SystemClock.elapsedRealtime())
                             ?.let { if (current === attempt) _status.value = it }
                     }

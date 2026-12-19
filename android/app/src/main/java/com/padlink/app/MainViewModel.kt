@@ -73,6 +73,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** When on (and connected), the phone's volume buttons change the PC's volume instead. */
     val volumeKeysControlPc: StateFlow<Boolean> = _volumeKeysControlPc.asStateFlow()
 
+    private val _trackpad = MutableStateFlow(
+        TrackpadSettings(
+            pointerSpeed = settings.getFloat(KEY_POINTER_SPEED, 1f),
+            scrollSpeed = settings.getFloat(KEY_SCROLL_SPEED, 1f),
+            naturalScroll = settings.getBoolean(KEY_NATURAL_SCROLL, true),
+            leftHanded = settings.getBoolean(KEY_LEFT_HANDED, false),
+        )
+    )
+    /** Pointer speed, scrolling and left-handed layout (step 10). */
+    val trackpad: StateFlow<TrackpadSettings> = _trackpad.asStateFlow()
+
+    fun setTrackpad(value: TrackpadSettings) {
+        val v = value.copy(
+            pointerSpeed = value.pointerSpeed.coerceIn(TrackpadSettings.MIN_SPEED, TrackpadSettings.MAX_SPEED),
+            scrollSpeed = value.scrollSpeed.coerceIn(TrackpadSettings.MIN_SPEED, TrackpadSettings.MAX_SPEED),
+        )
+        _trackpad.value = v
+        settings.edit()
+            .putFloat(KEY_POINTER_SPEED, v.pointerSpeed)
+            .putFloat(KEY_SCROLL_SPEED, v.scrollSpeed)
+            .putBoolean(KEY_NATURAL_SCROLL, v.naturalScroll)
+            .putBoolean(KEY_LEFT_HANDED, v.leftHanded)
+            .apply()
+    }
+
     fun setVolumeKeysControlPc(on: Boolean) {
         _volumeKeysControlPc.value = on
         settings.edit().putBoolean(KEY_VOLUME_KEYS, on).apply()
@@ -128,5 +153,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val MAX_RETRIES = 5
         const val KEY_VOLUME_KEYS = "volume_keys_control_pc"
+        const val KEY_POINTER_SPEED = "pointer_speed"
+        const val KEY_SCROLL_SPEED = "scroll_speed"
+        const val KEY_NATURAL_SCROLL = "natural_scroll"
+        const val KEY_LEFT_HANDED = "left_handed"
+    }
+}
+
+/** Trackpad preferences. Speeds are multipliers of the defaults. */
+data class TrackpadSettings(
+    val pointerSpeed: Float = 1f,
+    val scrollSpeed: Float = 1f,
+    val naturalScroll: Boolean = true,
+    val leftHanded: Boolean = false,
+) {
+    companion object {
+        const val MIN_SPEED = 0.4f
+        const val MAX_SPEED = 2.5f
     }
 }
