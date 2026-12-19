@@ -100,6 +100,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     val status by vm.connection.status.collectAsStateWithLifecycle()
     val volumeKeys by vm.volumeKeysControlPc.collectAsStateWithLifecycle()
     val trackpad by vm.trackpad.collectAsStateWithLifecycle()
+    val update by vm.updater.state.collectAsStateWithLifecycle()
 
     // Clipboard: content from the PC goes straight onto the phone's clipboard.
     val context = LocalContext.current
@@ -146,11 +147,15 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                 status = status,
                 onBack = vm::disconnect,
                 onNowPlaying = { tab = Tab.Media },
-                keyboardOpen = if (tab == Tab.Trackpad) keyboardOpen else null,
+                // The keyboard opens from the bottom bar; up here there's only a Hide button while it's open.
+                keyboardOpen = if (keyboardOpen) true else null,
                 onKeyboard = { keyboardOpen = it },
                 onClipboard = { clipMessage = null; clipboardOpen = true },
                 onSettings = { settingsOpen = true },
             )
+            if (!keyboardOpen) {
+                UpdateBanner(update, vm::installUpdate, vm.updater::dismiss, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
+            }
 
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 when (tab) {
@@ -164,7 +169,11 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             }
 
             if (settingsOpen) {
-                SettingsSheet(trackpad, vm::setTrackpad, volumeKeys, vm::setVolumeKeysControlPc, onDismiss = { settingsOpen = false })
+                SettingsSheet(
+                    trackpad, vm::setTrackpad, volumeKeys, vm::setVolumeKeysControlPc,
+                    updates = { UpdateSection(vm.updater.currentVersion, update, vm::checkForUpdates, vm::installUpdate) },
+                    onDismiss = { settingsOpen = false },
+                )
             }
             if (clipboardOpen) {
                 ClipboardSheet(lastFromPc, clipMessage, { clipMessage = it }, { send(it) }, onDismiss = { clipboardOpen = false })
@@ -177,8 +186,17 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                             selected = tab == t,
                             onClick = { tab = t },
                             icon = { Icon(t.icon, contentDescription = null) },
-                            label = { Text(t.label) },
+                            label = { Text(t.label, maxLines = 1, softWrap = false) },
                         )
+                        if (t == Tab.Trackpad) {
+                            // Not a tab: opens the phone keyboard over the trackpad.
+                            NavigationBarItem(
+                                selected = false,
+                                onClick = { tab = Tab.Trackpad; keyboardOpen = true },
+                                icon = { Icon(PadIcons.Keyboard, contentDescription = null) },
+                                label = { Text("Keyboard", maxLines = 1, softWrap = false) },
+                            )
+                        }
                     }
                 }
             }

@@ -13,20 +13,32 @@ internal sealed class TrayContext : ApplicationContext
     private readonly BeaconService _beacon;
     private readonly ControlServer _server;
     private readonly Media.MediaHandler _media;
+    private Updater? _updater;
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _statusItem;
     private readonly ToolStripMenuItem _connectedItem;
     private readonly ToolStripMenuItem _addressesItem;
     private readonly ToolStripMenuItem _pairedMenu;
     private readonly ToolStripMenuItem _toggleItem;
-    private readonly Icon _onIcon = CreateIcon(Color.FromArgb(34, 160, 90));
-    private readonly Icon _connectedIcon = CreateIcon(Color.FromArgb(30, 110, 220));
-    private readonly Icon _offIcon = CreateIcon(Color.FromArgb(140, 140, 140));
+    // The logo's mouse in its purple; a green dot while a phone is connected; grey while hidden.
+    private static readonly Color Purple = Color.FromArgb(0x7E, 0x4A, 0xFC);
+    private readonly Icon _onIcon = CreateIcon(Purple, null);
+    private readonly Icon _connectedIcon = CreateIcon(Purple, Color.FromArgb(34, 197, 94));
+    private readonly Icon _offIcon = CreateIcon(Color.FromArgb(140, 140, 140), null);
     private readonly SynchronizationContext _ui;
 
     public TrayContext()
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+
+        // Phones paired with an older version have seen the "connected" pop-up already.
+        if (!_settings.NotifiedPhonesSeeded)
+        {
+            foreach (var paired in _pairings.List())
+                if (!_settings.NotifiedPhones.Contains(paired.Id)) _settings.NotifiedPhones.Add(paired.Id);
+            _settings.NotifiedPhonesSeeded = true;
+            _settings.Save();
+        }
 
         _beacon = new BeaconService(_identity);
         _beacon.Error += msg => OnUi(() => ShowBalloon(msg, ToolTipIcon.Warning));
@@ -36,8 +48,14 @@ internal sealed class TrayContext : ApplicationContext
         _server.PairingStarted += prompt => OnUi(() => ShowPairing(prompt));
         _server.PhoneConnected += phone => OnUi(() =>
         {
-            RefreshState();
-            ShowBalloon($"{phone.Name} connected.", ToolTipIcon.Info);
+            RefreshState(); // the tray icon gets a green dot while a phone is connected
+            // Say so only the first time a phone connects; after that it's just noise.
+            if (!_settings.NotifiedPhones.Contains(phone.Id))
+            {
+                _settings.NotifiedPhones.Add(phone.Id);
+                _settings.Save();
+                ShowBalloon($"{phone.Name} connected. The tray icon shows a green dot whenever it is.", ToolTipIcon.Info);
+            }
         });
         _server.PhoneDisconnected += _ => OnUi(RefreshState);
         // These live as long as the server's events hold them.
@@ -85,7 +103,15 @@ internal sealed class TrayContext : ApplicationContext
         };
         menu.Items.Add(startupItem);
         menu.Items.Add(new ToolStripSeparator());
+        var updateItem = new ToolStripMenuItem($"Version {Updater.Current} — check for updates");
+        updateItem.Click += (_, _) => _ = _updater?.CheckAsync(manual: true);
+        menu.Items.Add(updateItem);
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => ExitThread()));
+
+        // Updates itself from the GitHub releases (installed copy only), never while a phone is connected.
+        _updater = new Updater(() => _server.Connected.Count > 0, ExitThread, OnUi);
+        _updater.Status += text => OnUi(() => updateItem.Text = $"{text} — check for updates");
         menu.Opening += (_, _) =>
         {
             RefreshAddresses();
@@ -177,6 +203,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         _beacon.Dispose();
         _media.Dispose();
+        _updater?.Dispose();
         _server.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
@@ -186,36 +213,36 @@ internal sealed class TrayContext : ApplicationContext
         base.ExitThreadCore();
     }
 
-    /// <summary>Draws a small phone-shaped icon so we don't need an .ico file yet.</summary>
-    private static Icon CreateIcon(Color color)
+    /// <summary>The logo's mouse (no background) in <paramref name="color"/>, with an optional status dot.</summary>
+    private static Icon CreateIcon(Color color, Color? dot)
     {
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.Clear(Color.Transparent);
-            using var body = RoundedRect(new Rectangle(8, 2, 16, 28), 4);
-            using var fill = new SolidBrush(color);
-            g.FillPath(fill, body);
-            using var screen = new SolidBrush(Color.White);
-            g.FillRectangle(screen, 11, 6, 10, 17);
-            g.FillEllipse(screen, 14, 25, 4, 3);
+            using (var stream = typeof(TrayContext).Assembly.GetManifestResourceStream("PadLink.logo-mask.png")!)
+            using (var mask = new Bitmap(stream))
+            using (var tint = new System.Drawing.Imaging.ImageAttributes())
+            {
+                tint.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix([
+                    [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 1, 0],
+                    [color.R / 255f, color.G / 255f, color.B / 255f, 0, 1]]));
+                g.DrawImage(mask, new Rectangle(0, 0, 32, 32), 0, 0, mask.Width, mask.Height, GraphicsUnit.Pixel, tint);
+            }
+            if (dot is { } d)
+            {
+                using var ring = new SolidBrush(Color.White);
+                using var fill = new SolidBrush(d);
+                g.FillEllipse(ring, 17, 17, 15, 15);
+                g.FillEllipse(fill, 19, 19, 11, 11);
+            }
         }
         IntPtr hIcon = bmp.GetHicon();
         try { return (Icon)Icon.FromHandle(hIcon).Clone(); }
         finally { DestroyIcon(hIcon); }
-    }
-
-    private static GraphicsPath RoundedRect(Rectangle r, int radius)
-    {
-        var path = new GraphicsPath();
-        int d = radius * 2;
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
     }
 
     [DllImport("user32.dll")]

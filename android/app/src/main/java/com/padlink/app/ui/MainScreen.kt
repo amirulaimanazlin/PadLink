@@ -63,6 +63,7 @@ fun MainScreen(vm: MainViewModel) {
     val paired by vm.store.pairedIds.collectAsStateWithLifecycle()
     val state by vm.connection.state.collectAsStateWithLifecycle()
     var forgetTarget by remember { mutableStateOf<PcDevice?>(null) }
+    val update by vm.updater.state.collectAsStateWithLifecycle()
 
     (state as? ConnectionState.Connected)?.let { connected ->
         ConnectedScreen(connected, vm)
@@ -103,6 +104,7 @@ fun MainScreen(vm: MainViewModel) {
             }
 
             Spacer(Modifier.height(16.dp))
+            UpdateBanner(update, vm::installUpdate, vm.updater::dismiss, Modifier.padding(bottom = 12.dp))
             ConnectionBanner(
                 state = state,
                 onCancel = vm::disconnect,

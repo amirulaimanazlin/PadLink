@@ -33,6 +33,7 @@ fun SettingsSheet(
     onTrackpad: (TrackpadSettings) -> Unit,
     volumeKeys: Boolean,
     onVolumeKeys: (Boolean) -> Unit,
+    updates: @Composable () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -63,8 +64,9 @@ fun SettingsSheet(
             TextButton(onClick = { onTrackpad(TrackpadSettings(leftHanded = trackpad.leftHanded)) }) {
                 Text("Reset speeds and scrolling")
             }
+            updates()
             Text(
-                "\"Start with Windows\" and \"Allow power controls\" are in PadLink's tray icon menu on the PC.",
+                "\"Start with Windows\", \"Allow power controls\" and the PC's own \"Check for updates\" are in PadLink's tray icon menu on the PC.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

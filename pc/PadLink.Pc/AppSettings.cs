@@ -11,6 +11,12 @@ internal sealed class AppSettings
     /// <summary>Whether paired phones may lock, sleep, sign out, restart or shut down this PC.</summary>
     public bool AllowPowerControl { get; set; } = true;
 
+    /// <summary>Phones (by id) that have had their one-time "connected" notification.</summary>
+    public List<string> NotifiedPhones { get; set; } = [];
+
+    /// <summary>False until phones paired before that notification became one-time were added to <see cref="NotifiedPhones"/>.</summary>
+    public bool NotifiedPhonesSeeded { get; set; }
+
     public static AppSettings Load()
     {
         try

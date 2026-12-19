@@ -41,4 +41,4 @@ Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Na
 Write-Host 'PadLink will start when you sign in'
 
 Start-Process $target -WorkingDirectory $dir
-Write-Host 'PadLink is running (look for the phone icon in the tray).'
+Write-Host 'PadLink is running (look for the mouse icon in the tray).'

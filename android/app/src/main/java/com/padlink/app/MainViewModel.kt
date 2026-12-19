@@ -23,12 +23,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val store = PairingStore(app)
     val discovery = DiscoveryClient(app)
     val connection = PcConnection(store, viewModelScope)
+    val updater = com.padlink.app.update.AppUpdater(app)
+
+    fun checkForUpdates() { viewModelScope.launch { updater.check(manual = true) } }
+    fun installUpdate(release: com.padlink.app.update.Release) { viewModelScope.launch { updater.install(release) } }
 
     /** Off after the user taps Disconnect, so we don't reconnect behind their back. */
     @Volatile private var autoConnect = true
     private var failedRetries = 0
 
     init {
+        // 0. Look for a newer PadLink on GitHub at launch and every 6 hours while the app is open.
+        viewModelScope.launch {
+            while (true) {
+                updater.check()
+                delay(6 * 60 * 60 * 1000L)
+            }
+        }
+
         // 1. When the PC we last used comes online (or is first seen), connect to it.
         viewModelScope.launch {
             var previouslyOnline = emptySet<String>()

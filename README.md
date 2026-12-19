@@ -44,7 +44,7 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
    on your Android phone and open it. Allow installing from that app when Android asks (and tap
    "Install anyway" if Play Protect warns, since it isn't from the Play Store).
 2. **PC:** download `PadLink.exe` from the same release and run it (no install or .NET needed), then
-   right-click the phone icon in the tray and tick **Start with Windows**. Or, from this repo, run
+   right-click the mouse icon in the tray and tick **Start with Windows**. Or, from this repo, run
    `powershell -ExecutionPolicy Bypass -File tools\install-pc.ps1` after building it (see below): it installs
    to your user's Programs folder, adds a Start menu shortcut and starts PadLink at every sign-in.
    Allow it on **Private networks** if Windows Firewall asks.
@@ -64,7 +64,7 @@ dotnet publish pc\PadLink.Pc -c Release -r win-x64 --self-contained true -p:Publ
 powershell -ExecutionPolicy Bypass -File tools\install-pc.ps1
 ```
 
-A phone icon appears in the tray (green = visible, blue = phone connected, grey = paused).
+PadLink's mouse icon appears in the tray (purple = visible, green dot = phone connected, grey = paused).
 Right-click it for the PC's IP, paired phones (with "Forget"), Pause/Resume, and Exit.
 The first time a phone connects, a window shows a 6-digit code to type on the phone.
 
