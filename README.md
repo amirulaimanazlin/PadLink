@@ -49,6 +49,14 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
    to your user's Programs folder, adds a Start menu shortcut and starts PadLink at every sign-in.
    Allow it on **Private networks** if Windows Firewall asks.
 3. Same Wi-Fi on both, open PadLink on the phone, tap your PC and enter the 6-digit code it shows.
+
+### Virus scan
+
+The PC app was scanned on VirusTotal: **0 of 68** security vendors flagged it
+([full report](https://www.virustotal.com/gui/file/dc5ddeb30ad8bcb7d0ac79fe6403f1f4d9d18adf15ab007d3fd5db142ef6b57c), `PadLink.exe` from v1.0.0).
+
+![VirusTotal: 0 of 68 vendors flagged PadLink.exe](docs/brand/virustotal-pc-1.0.0.jpg)
+
 ## Run the PC app
 
 Requires the .NET 8 SDK.
