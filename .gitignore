@@ -17,3 +17,6 @@ captures/
 # Dev build output
 pc/out/
 screenshots/tmp/
+
+# Built files to install
+dist/

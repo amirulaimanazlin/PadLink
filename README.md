@@ -38,6 +38,13 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
       classic scrolling, left-handed layout and the volume buttons. On the PC, the tray menu has
       "Start with Windows" and "Allow power controls from phones".
 
+## Install
+
+1. **Phone:** download `PadLink.apk` from the [latest release](https://github.com/amirulaimanazlin/PhoneMouse/releases/latest)
+   on your Android phone and open it. Allow installing from that app when Android asks (and tap
+   "Install anyway" if Play Protect warns, since it isn't from the Play Store).
+2. **PC:** run the tray app (see below). Allow it on **Private networks** if Windows Firewall asks.
+3. Same Wi-Fi on both, open PadLink on the phone, tap your PC and enter the 6-digit code it shows.
 ## Run the PC app
 
 Requires the .NET 8 SDK.
