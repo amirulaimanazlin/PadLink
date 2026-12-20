@@ -37,6 +37,10 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
 - [x] **Step 10 — Settings:** the gear in the top bar sets pointer speed, scroll speed, natural or
       classic scrolling, left-handed layout and the volume buttons. On the PC, the tray menu has
       "Start with Windows" and "Allow power controls from phones".
+- [x] **Phone as mic / speaker:** talk in Discord (or any app) through the phone's microphone, and
+      hear the PC's sound on the phone, also with the screen off. See [Phone as mic and speaker](#phone-as-mic-and-speaker).
+- [x] **Lyrics and sound devices:** the Media tab shows the lyrics of what the PC is playing (timed
+      lines follow the song), and switches the PC's speakers / headphones and microphone.
 - [x] **Web version:** any phone (iPhone too) can use PadLink from its browser, with no app to
       install. The PC app serves the page itself; see [Use it from a browser](#use-it-from-a-browser).
 
@@ -69,6 +73,26 @@ slides and power, using the same pairing and encryption as the app. It works onl
 Wi-Fi and while PadLink runs on the PC, and it updates together with the PC app. Browsers can't
 search the network, so it knows the PC by its IP: if the PC's IP changes, scan the QR code again
 and pair once more. The Android app still has more (apps, browser remote, clipboard, volume buttons).
+
+### Phone as mic and speaker
+
+On the phone: **Media tab → Mic / speaker**. Turn on either or both. A notification shows while it's
+on (with a Stop button), and it keeps going with the screen off.
+
+- **Speaker:** the phone plays whatever the PC's default speakers play. Turn the PC's own speakers
+  down if you only want it on the phone.
+- **Microphone:** Windows can only add a microphone with a driver, so the PC needs the free
+  [VB-CABLE](https://vb-audio.com/Cable/) once: download it, unzip, run `VBCABLE_Setup_x64.exe` as
+  administrator and restart. PadLink plays the phone's mic into the cable; in Discord pick
+  **Settings → Voice & Video → Input Device → CABLE Output**. The phone tells you if the cable is missing.
+- Using both at once? Phone headphones avoid friends hearing themselves.
+
+Sound is sent over its own encrypted connection (48 kHz, uncompressed, about 2.3 Mbit/s with both on),
+so it never slows down the trackpad.
+
+**Lyrics** (Media tab → Lyrics) come from [LRCLIB](https://lrclib.net), a free, open lyrics
+database: the song's title, artist, album and length are sent there, only when you open them.
+**PC sound** (Media tab) switches Windows' default speakers / headphones and microphone.
 
 ### Virus scan
 

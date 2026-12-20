@@ -29,7 +29,8 @@ internal sealed class MediaHandler : IDisposable
     private object? _volume;     // last state sent, as an anonymous message object
     private object? _nowPlaying;
     private object? _window;
-    private string _volumeKey = "", _nowPlayingKey = "", _windowKey = "";
+    private object? _devices;
+    private string _volumeKey = "", _nowPlayingKey = "", _windowKey = "", _devicesKey = "";
     private int _ticking, _tick;
 
     public MediaHandler(ControlServer server)
@@ -62,16 +63,26 @@ internal sealed class MediaHandler : IDisposable
                     _ = TickAsync();
                 }
                 break;
+            case "audio_device_set":
+                if (message.TryGetProperty("id", out var idElement) && idElement.GetString() is { Length: > 0 and < 400 } id)
+                {
+                    AudioDevices.SetDefault(id);
+                    Publish(DevicesMessage(), ref _devices, ref _devicesKey);
+                    _ = TickAsync(); // the volume shown is the new device's
+                }
+                break;
         }
     }
 
     private void OnPhoneConnected(ConnectedPhone phone)
     {
-        object? volume, nowPlaying, window;
-        lock (_lock) (volume, nowPlaying, window) = (_volume, _nowPlaying, _window);
+        object? volume, nowPlaying, window, devices;
+        lock (_lock) (volume, nowPlaying, window, devices) = (_volume, _nowPlaying, _window, _devices);
         _ = SendAsync(phone, volume ?? VolumeMessage());
-        if (nowPlaying is not null) _ = SendAsync(phone, nowPlaying);
+        // The cached "now playing" has an old position: send a fresh one at the next tick instead.
+        lock (_lock) _nowPlayingKey = "";
         if (window is not null) _ = SendAsync(phone, window);
+        _ = SendAsync(phone, devices ?? DevicesMessage());
         _ = TickAsync();
     }
 
@@ -88,7 +99,14 @@ internal sealed class MediaHandler : IDisposable
             Publish(new { type = "active_window", title, app, icon }, ref _window, ref _windowKey);
 
             // "Now playing" is slower to read; every other tick is plenty.
-            if (_tick++ % 2 == 0) Publish(await NowPlayingMessageAsync(), ref _nowPlaying, ref _nowPlayingKey);
+            if (_tick % 2 == 0)
+            {
+                var (message, key) = await NowPlayingMessageAsync();
+                Publish(message, ref _nowPlaying, ref _nowPlayingKey, key);
+            }
+            // Speakers / microphones plugged in or switched: every 2 s.
+            if (_tick % 5 == 0) Publish(DevicesMessage(), ref _devices, ref _devicesKey);
+            _tick++;
         }
         catch (Exception ex)
         {
@@ -101,9 +119,9 @@ internal sealed class MediaHandler : IDisposable
     }
 
     /// <summary>Sends <paramref name="message"/> to every phone if it differs from what was sent last.</summary>
-    private void Publish(object message, ref object? last, ref string lastKey)
+    private void Publish(object message, ref object? last, ref string lastKey, string? key = null)
     {
-        var key = JsonSerializer.Serialize(message);
+        key ??= JsonSerializer.Serialize(message);
         lock (_lock)
         {
             if (key == lastKey) return;
@@ -118,7 +136,29 @@ internal sealed class MediaHandler : IDisposable
             ? new { type = "volume", available = true, level = v.Level, muted = v.Muted }
             : new { type = "volume", available = false, level = 0, muted = false };
 
-    private async Task<object> NowPlayingMessageAsync()
+    private static object DevicesMessage()
+    {
+        try
+        {
+            static object Item(AudioDevice d) => new { id = d.Id, name = d.Name, @default = d.IsDefault };
+            return new
+            {
+                type = "audio_devices",
+                outputs = AudioDevices.List(NAudio.CoreAudioApi.DataFlow.Render).Select(Item).ToList(),
+                inputs = AudioDevices.List(NAudio.CoreAudioApi.DataFlow.Capture).Select(Item).ToList(),
+            };
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidCastException)
+        {
+            return new { type = "audio_devices", outputs = Array.Empty<object>(), inputs = Array.Empty<object>() };
+        }
+    }
+
+    /// <summary>
+    /// The current media session, with how far into the track it is (for synced lyrics). The key
+    /// leaves out the ever-changing position: it changes only when the track, state or a seek does.
+    /// </summary>
+    private async Task<(object Message, string Key)> NowPlayingMessageAsync()
     {
         try
         {
@@ -128,21 +168,45 @@ internal sealed class MediaHandler : IDisposable
             {
                 var props = await session.TryGetMediaPropertiesAsync();
                 var status = session.GetPlaybackInfo()?.PlaybackStatus;
-                return new
+                bool playing = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                var (positionMs, durationMs) = Timeline(session, playing);
+                var message = new
                 {
                     type = "now_playing",
                     title = props?.Title ?? "",
                     artist = props?.Artist ?? "",
+                    album = props?.AlbumTitle ?? "",
                     app = FriendlyAppName(session.SourceAppUserModelId),
-                    playing = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
+                    playing,
+                    positionMs,
+                    durationMs,
                 };
+                // While playing, "when the track started" stays put; when paused, the position does.
+                long anchor = positionMs < 0 ? -1
+                    : playing ? (Environment.TickCount64 - positionMs) / 1500 : positionMs / 1500;
+                return (message, $"{message.title}|{message.artist}|{message.app}|{playing}|{durationMs}|{anchor}");
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Media sessions can vanish mid-read; report nothing playing.
         }
-        return new { type = "now_playing", title = "", artist = "", app = "", playing = false };
+        var none = new { type = "now_playing", title = "", artist = "", album = "", app = "", playing = false, positionMs = -1L, durationMs = -1L };
+        return (none, "none");
+    }
+
+    /// <summary>Position and length in ms, or -1 if the player doesn't say.</summary>
+    private static (long PositionMs, long DurationMs) Timeline(GlobalSystemMediaTransportControlsSession session, bool playing)
+    {
+        var t = session.GetTimelineProperties();
+        if (t is null || t.EndTime <= TimeSpan.Zero) return (-1, -1);
+        var position = t.Position;
+        // Players (Spotify) only update the position now and then; add the time since.
+        if (playing && t.LastUpdatedTime.Year > 2000)
+            position += DateTimeOffset.Now - t.LastUpdatedTime;
+        var duration = t.EndTime - t.StartTime;
+        position = TimeSpan.FromTicks(Math.Clamp(position.Ticks, 0, duration.Ticks));
+        return ((long)position.TotalMilliseconds, (long)duration.TotalMilliseconds);
     }
 
     private static readonly Dictionary<string, string> KnownApps = new(StringComparer.OrdinalIgnoreCase)

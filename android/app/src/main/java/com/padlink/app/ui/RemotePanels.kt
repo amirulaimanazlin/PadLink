@@ -55,6 +55,7 @@ fun ColumnScope.MediaPanel(
     status: PcStatus,
     volumeKeysControlPc: Boolean,
     setVolumeKeysControlPc: (Boolean) -> Unit,
+    extras: @Composable () -> Unit = {},
     send: (InputEvent) -> Unit,
 ) {
     fun media(action: MediaAction) = send(InputEvent.Media(action))
@@ -80,6 +81,8 @@ fun ColumnScope.MediaPanel(
             )
         }
     }
+    Spacer(Modifier.height(10.dp))
+    extras()
 
     Spacer(Modifier.weight(1f))
     Row(

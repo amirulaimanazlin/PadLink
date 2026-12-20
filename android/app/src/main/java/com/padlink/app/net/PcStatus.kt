@@ -16,6 +16,8 @@ data class PcStatus(
     val windows: List<PcWindow>? = null,
     /** App icons (PNG bytes) by the key `windows` refers to; sent once per app. */
     val appIcons: Map<String, ByteArray> = emptyMap(),
+    /** The PC's speakers and microphones (null until the PC says). */
+    val audioDevices: AudioDevices? = null,
 )
 
 data class PcWindow(
@@ -34,7 +36,33 @@ class ActiveWindow(val title: String, val app: String, val iconPng: ByteArray?) 
     override fun hashCode() = title.hashCode() * 31 + app.hashCode()
 }
 
-data class NowPlaying(val title: String, val artist: String, val app: String, val playing: Boolean)
+/**
+ * What the PC is playing. [positionMs] (-1 if the player doesn't say) was the position at
+ * [receivedAt] (elapsedRealtime); while [playing], it moves on from there.
+ */
+data class NowPlaying(
+    val title: String,
+    val artist: String,
+    val app: String,
+    val playing: Boolean,
+    val album: String = "",
+    val positionMs: Long = -1,
+    val durationMs: Long = -1,
+    val receivedAt: Long = 0,
+) {
+    /** Where the track is now, or -1. */
+    fun positionAt(nowMs: Long): Long = when {
+        positionMs < 0 -> -1
+        !playing -> positionMs
+        durationMs > 0 -> minOf(positionMs + (nowMs - receivedAt), durationMs)
+        else -> positionMs + (nowMs - receivedAt)
+    }
+}
+
+/** A PC speaker / headphones or microphone; [isDefault] = what Windows uses now. */
+data class AudioDevice(val id: String, val name: String, val isDefault: Boolean)
+
+data class AudioDevices(val outputs: List<AudioDevice>, val inputs: List<AudioDevice>)
 
 /** Applies a PC → phone status message; returns null if [message] isn't one. [nowMs] = elapsedRealtime. */
 internal fun PcStatus.apply(message: JSONObject, nowMs: Long = 0L): PcStatus? = when (message.optString("type")) {
@@ -47,6 +75,10 @@ internal fun PcStatus.apply(message: JSONObject, nowMs: Long = 0L): PcStatus? = 
             artist = message.optString("artist").take(200),
             app = message.optString("app").take(60),
             playing = message.optBoolean("playing"),
+            album = message.optString("album").take(200),
+            positionMs = message.optLong("positionMs", -1),
+            durationMs = message.optLong("durationMs", -1),
+            receivedAt = nowMs,
         ).takeIf { it.title.isNotBlank() || it.playing }
     )
     "active_window" -> copy(
@@ -74,9 +106,18 @@ internal fun PcStatus.apply(message: JSONObject, nowMs: Long = 0L): PcStatus? = 
         val png = decodePng(message.optString("icon"))
         if (key.isEmpty() || png == null || appIcons.size >= 200) this else copy(appIcons = appIcons + (key to png))
     }
+    "audio_devices" -> copy(audioDevices = AudioDevices(devices(message, "outputs"), devices(message, "inputs")))
     "power_refused" -> copy(notice = "Power controls are turned off on the PC. Turn them on from PadLink's tray icon menu.")
     else -> null
 }
 
 private fun decodePng(b64: String): ByteArray? =
     b64.takeIf { it.isNotEmpty() && it.length < 64_000 }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+private fun devices(message: JSONObject, name: String): List<AudioDevice> {
+    val items = message.optJSONArray(name) ?: return emptyList()
+    return (0 until minOf(items.length(), 40)).mapNotNull { i ->
+        val d = items.optJSONObject(i) ?: return@mapNotNull null
+        AudioDevice(d.optString("id").take(400), d.optString("name").take(120), d.optBoolean("default"))
+            .takeIf { it.id.isNotEmpty() }
+    }
+}

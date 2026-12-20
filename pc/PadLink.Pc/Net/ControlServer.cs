@@ -92,6 +92,9 @@ internal sealed class ControlServer : IDisposable
     public event Action<ConnectedPhone, JsonElement>? MessageReceived;
     public event Action<string>? Error;
 
+    /// <summary>Runs an authenticated audio connection (phone name, channel) until it ends.</summary>
+    public Func<string, SecureChannel, CancellationToken, Task>? AudioSessionHandler { get; set; }
+
     public IReadOnlyCollection<ConnectedPhone> Connected => _sessions.Values.ToList();
 
     public void Start()
@@ -327,6 +330,17 @@ internal sealed class ControlServer : IDisposable
 
         var okm = CryptoUtil.Hkdf(pairKey, CryptoUtil.Concat(nP, nC), "padlink session v1", 64);
         using var channel = new SecureChannel(stream, sendKey: okm[32..64], receiveKey: okm[..32]);
+
+        // A second connection just for sound (phone as mic / speaker), so audio never delays input.
+        if (hello.TryGetProperty("channel", out var kind) && kind.ValueKind == JsonValueKind.String && kind.GetString() == "audio")
+        {
+            await channel.SendJsonAsync(new { type = "ready", pcName = _identity.Name }, ct);
+            var name = _store.NameOf(phoneId) ?? "Phone";
+            Log.Write($"{remote}: audio connection from '{name}'");
+            if (AudioSessionHandler is { } handler) await handler(name, channel, ct);
+            return;
+        }
+
         var phone = new ConnectedPhone(phoneId, _store.NameOf(phoneId) ?? "Phone", channel, stream, isBrowser);
 
         // One session per phone: a reconnect replaces the old one.

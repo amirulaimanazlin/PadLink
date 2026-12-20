@@ -148,6 +148,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun disconnect() {
         autoConnect = false
         connection.disconnect()
+        com.padlink.app.audio.AudioLink.stop(getApplication())
+    }
+
+    /** Phone as the PC's microphone and/or speaker (both off = stop). */
+    fun setAudio(pc: PcDevice, mic: Boolean, speaker: Boolean) {
+        val key = store.keyFor(pc.id) ?: return
+        com.padlink.app.audio.AudioLink.set(getApplication(), pc, key, store.phoneId, mic, speaker)
     }
 
     fun forget(pc: PcDevice) {

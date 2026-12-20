@@ -29,6 +29,8 @@ sealed interface InputEvent {
     data class ClipPart(val id: Long, val kind: ClipKind, val index: Int, val count: Int, val data: String, val paste: Boolean) : InputEvent
     /** Asks for the PC's clipboard (answered with `clip_part`s or `clip_empty`). */
     data object ClipGet : InputEvent
+    /** Makes a PC speaker / microphone the default one (an id from `audio_devices`). */
+    data class AudioDeviceSet(val id: String) : InputEvent
 }
 
 enum class PowerAction(val wire: String, val label: String, val needsConfirm: Boolean) {
@@ -75,6 +77,7 @@ internal fun InputEvent.toJson(): JSONObject = when (this) {
     is InputEvent.ClipPart -> JSONObject().put("type", "clip_part").put("id", id).put("kind", kind.wire)
         .put("index", index).put("count", count).put("data", data).put("paste", paste)
     InputEvent.ClipGet -> JSONObject().put("type", "clip_get")
+    is InputEvent.AudioDeviceSet -> JSONObject().put("type", "audio_device_set").put("id", id)
 }
 
 /**

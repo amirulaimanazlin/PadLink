@@ -45,8 +45,10 @@ class SecureChannel(private val frames: FrameStream, sendKey: ByteArray, receive
 
     private fun nonce(counter: Long): ByteArray = ByteBuffer.allocate(12).putInt(0).putLong(counter).array()
 
-    fun send(message: JSONObject) {
-        val plaintext = message.toString().toByteArray(Charsets.UTF_8)
+    fun send(message: JSONObject) = sendBytes(message.toString().toByteArray(Charsets.UTF_8))
+
+    /** Sends any payload (audio uses binary frames). */
+    fun sendBytes(plaintext: ByteArray) {
         synchronized(this) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, sendKey, GCMParameterSpec(128, nonce(sendCounter++)))
@@ -55,11 +57,14 @@ class SecureChannel(private val frames: FrameStream, sendKey: ByteArray, receive
     }
 
     /** Single reader only. Throws on tampering / wrong key / replay. */
-    fun receive(): JSONObject {
+    fun receive(): JSONObject = JSONObject(String(receiveBytes(), Charsets.UTF_8))
+
+    /** Single reader only. Throws on tampering / wrong key / replay. */
+    fun receiveBytes(): ByteArray {
         val frame = frames.read()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, receiveKey, GCMParameterSpec(128, nonce(receiveCounter++)))
-        return JSONObject(String(cipher.doFinal(frame), Charsets.UTF_8))
+        return cipher.doFinal(frame)
     }
 }
 

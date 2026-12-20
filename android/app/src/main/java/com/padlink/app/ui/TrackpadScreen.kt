@@ -72,6 +72,8 @@ import com.padlink.app.net.MouseButton
 import com.padlink.app.net.PcStatus
 import kotlin.math.roundToInt
 
+private enum class MediaSheet { Lyrics, Devices, MicSpeaker }
+
 private enum class Tab(val label: String, val icon: ImageVector) {
     Trackpad("Trackpad", PadIcons.Mouse),
     Media("Media", PadIcons.MusicNote),
@@ -106,6 +108,8 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     val context = LocalContext.current
     var clipboardOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var mediaSheet by remember { mutableStateOf<MediaSheet?>(null) }
+    val audio by com.padlink.app.audio.AudioLink.state.collectAsStateWithLifecycle()
     var lastFromPc by remember { mutableStateOf<Clip?>(null) }
     var clipMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -160,7 +164,9 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 when (tab) {
                     Tab.Trackpad -> TrackpadPanel(trackpad, keyboardOpen, { keyboardOpen = it }, { send(it) })
-                    Tab.Media -> MediaPanel(status, volumeKeys, vm::setVolumeKeysControlPc, { send(it) })
+                    Tab.Media -> MediaPanel(status, volumeKeys, vm::setVolumeKeysControlPc, send = { send(it) }, extras = {
+                        MediaExtras(audio.active, { mediaSheet = MediaSheet.Lyrics }, { mediaSheet = MediaSheet.Devices }, { mediaSheet = MediaSheet.MicSpeaker })
+                    })
                     Tab.Slides -> SlidesPanel { send(it) }
                     Tab.Apps -> AppsPanel(status) { send(it) }
                     Tab.Power -> PowerPanel(state.pc.name, status, { send(it) }, vm.connection::dismissNotice)
@@ -168,6 +174,12 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                 Spacer(Modifier.height(12.dp))
             }
 
+            when (mediaSheet) {
+                MediaSheet.Lyrics -> LyricsSheet(status.nowPlaying) { mediaSheet = null }
+                MediaSheet.Devices -> DevicesSheet(status.audioDevices, { send(it) }) { mediaSheet = null }
+                MediaSheet.MicSpeaker -> MicSpeakerSheet(audio, { mic, speaker -> vm.setAudio(state.pc, mic, speaker) }) { mediaSheet = null }
+                null -> Unit
+            }
             if (settingsOpen) {
                 SettingsSheet(
                     trackpad, vm::setTrackpad, volumeKeys, vm::setVolumeKeysControlPc,

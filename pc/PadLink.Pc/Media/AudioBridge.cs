@@ -1,0 +1,366 @@
+using System.Text.Json;
+using System.Threading.Channels;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using PadLink.Pc.Net;
+
+namespace PadLink.Pc.Media;
+
+/// <summary>
+/// The phone as a microphone and speaker (e.g. for Discord), over a separate encrypted
+/// "audio" connection. See docs/PROTOCOL.md, "Phone as mic and speaker".
+///
+/// - Mic: the phone's microphone is played into a virtual audio cable (VB-CABLE's "CABLE Input");
+///   apps then pick the cable's other end, "CABLE Output", as their microphone. Windows can't add
+///   a microphone without a driver, so the free cable has to be installed.
+/// - Speaker: whatever the PC plays on its default output is captured (WASAPI loopback) and sent
+///   to the phone.
+/// </summary>
+internal sealed class AudioBridge
+{
+    public const int SampleRate = 48000;
+    public const byte MicFrame = 1;      // phone → PC: 48 kHz mono 16-bit little-endian PCM
+    public const byte SpeakerFrame = 2;  // PC → phone: 48 kHz stereo 16-bit little-endian PCM
+
+    private CancellationTokenSource? _current;
+
+    /// <summary>Whether a phone is streaming right now (the tray shows it).</summary>
+    public bool Active => _current is { IsCancellationRequested: false };
+
+    public async Task RunAsync(string phoneName, SecureChannel channel, CancellationToken ct)
+    {
+        // One audio connection at a time: a new one (a reconnect, another phone) replaces the old.
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var previous = Interlocked.Exchange(ref _current, cts);
+        try { previous?.Cancel(); } catch (ObjectDisposedException) { }
+
+        // Everything to the phone goes through one queue, so audio chunks keep their order and a
+        // slow network drops old sound instead of falling behind.
+        var outgoing = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(24)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+        });
+        var sender = Task.Run(async () =>
+        {
+            await foreach (var payload in outgoing.Reader.ReadAllAsync(cts.Token))
+                await channel.SendAsync(payload, cts.Token);
+        }, cts.Token);
+        void SendJson(object message) => outgoing.Writer.TryWrite(JsonSerializer.SerializeToUtf8Bytes(message));
+
+        MicSink? mic = null;
+        SpeakerSource? speaker = null;
+        bool wantMic = false, wantSpeaker = false;
+        string? micError = null, speakerError = null;
+
+        void Apply()
+        {
+            if (wantMic && mic is null)
+            {
+                mic = MicSink.TryCreate(out micError);
+            }
+            else if (!wantMic && mic is not null)
+            {
+                mic.Dispose();
+                mic = null;
+            }
+            if (!wantMic) micError = null;
+
+            // Follow the default speakers if they change (e.g. switched from the phone).
+            if (speaker is not null && (!wantSpeaker || speaker.DeviceId != SpeakerSource.DefaultDeviceId()))
+            {
+                speaker.Dispose();
+                speaker = null;
+            }
+            if (wantSpeaker && speaker is null)
+                speaker = SpeakerSource.TryCreate(pcm => outgoing.Writer.TryWrite(pcm), out speakerError);
+            if (!wantSpeaker) speakerError = null;
+        }
+
+        object Status() => new
+        {
+            type = "audio_status",
+            mic = !wantMic ? "off" : mic is not null ? "on" : micError == MicSink.NoCable ? "no_cable" : "error",
+            micDevice = mic?.AppDeviceName ?? MicSink.FindCable()?.AppName ?? "",
+            speaker = !wantSpeaker ? "off" : speaker is not null ? "on" : "error",
+            speakerDevice = speaker?.DeviceName ?? "",
+            error = micError is not null && micError != MicSink.NoCable ? micError : speakerError ?? "",
+        };
+
+        try
+        {
+            while (true)
+            {
+                byte[] frame;
+                using (var idle = CancellationTokenSource.CreateLinkedTokenSource(cts.Token))
+                {
+                    idle.CancelAfter(Protocol.SessionIdleTimeout);
+                    frame = await channel.ReceiveAsync(idle.Token);
+                }
+                if (frame.Length == 0) continue;
+
+                if (frame[0] == MicFrame)
+                {
+                    mic?.Write(frame.AsSpan(1));
+                    continue;
+                }
+                if (frame[0] != (byte)'{') continue;
+
+                var message = Framing.ParseJson(frame);
+                switch (Json.Type(message))
+                {
+                    case "audio_start":
+                        wantMic = message.TryGetProperty("mic", out var m) && m.ValueKind == JsonValueKind.True;
+                        wantSpeaker = message.TryGetProperty("speaker", out var s) && s.ValueKind == JsonValueKind.True;
+                        Apply();
+                        Log.Write($"Audio for '{phoneName}': mic {(mic is not null ? "on" : wantMic ? $"failed ({micError})" : "off")}, " +
+                                  $"speaker {(speaker is not null ? "on" : wantSpeaker ? $"failed ({speakerError})" : "off")}");
+                        SendJson(Status());
+                        break;
+                    case "ping":
+                        Apply(); // picks up a changed default output
+                        long id = message.TryGetProperty("id", out var i) && i.TryGetInt64(out var v) ? v : 0;
+                        SendJson(new { type = "pong", id });
+                        SendJson(Status());
+                        break;
+                    case "bye":
+                        return;
+                }
+            }
+        }
+        finally
+        {
+            mic?.Dispose();
+            speaker?.Dispose();
+            outgoing.Writer.TryComplete();
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            try { await sender; } catch (Exception) { }
+            Interlocked.CompareExchange(ref _current, null, cts);
+            Log.Write($"Audio for '{phoneName}' ended");
+        }
+    }
+}
+
+/// <summary>Plays the phone's microphone into the virtual cable.</summary>
+internal sealed class MicSink : IDisposable
+{
+    public const string NoCable = "no_cable";
+    private static readonly TimeSpan MaxDelay = TimeSpan.FromMilliseconds(160);
+
+    private readonly WasapiOut _output;
+    private readonly BufferedWaveProvider _buffer;
+    private readonly MMDevice _device;
+
+    private MicSink(MMDevice device, string appDeviceName)
+    {
+        _device = device;
+        AppDeviceName = appDeviceName;
+        _buffer = new BufferedWaveProvider(new WaveFormat(AudioBridge.SampleRate, 16, 1))
+        {
+            BufferDuration = TimeSpan.FromSeconds(1),
+            DiscardOnBufferOverflow = true,
+            ReadFully = true, // silence when the phone falls behind, instead of stopping
+        };
+        _output = new WasapiOut(device, AudioClientShareMode.Shared, useEventSync: true, latency: 40);
+        _output.Init(_buffer);
+        _output.Play();
+    }
+
+    /// <summary>What apps (Discord) should pick as their microphone.</summary>
+    public string AppDeviceName { get; }
+
+    /// <summary>The cable's playback end (we play into it) and the name of its recording end.</summary>
+    public static (string PlaybackId, string AppName)? FindCable()
+    {
+        var playback = AudioDevices.List(DataFlow.Render).FirstOrDefault(d => IsCable(d.Name, "Input"));
+        if (playback is null) return null;
+        var recording = AudioDevices.List(DataFlow.Capture).FirstOrDefault(d => IsCable(d.Name, "Output"));
+        return (playback.Id, recording?.Name ?? "CABLE Output");
+    }
+
+    // VB-Audio's free cable: "CABLE Input (VB-Audio Virtual Cable)" / "CABLE Output (...)".
+    private static bool IsCable(string name, string end) =>
+        name.Contains("VB-Audio", StringComparison.OrdinalIgnoreCase) &&
+        name.Contains(end, StringComparison.OrdinalIgnoreCase);
+
+    public static MicSink? TryCreate(out string? error)
+    {
+        error = null;
+        var cable = FindCable();
+        if (cable is null)
+        {
+            error = NoCable;
+            return null;
+        }
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            return new MicSink(enumerator.GetDevice(cable.Value.PlaybackId), cable.Value.AppName);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {
+            error = ex.Message;
+            Log.Write($"Phone mic: couldn't open the cable: {ex.Message}");
+            return null;
+        }
+    }
+
+    public void Write(ReadOnlySpan<byte> pcm)
+    {
+        // Keep the delay short: if sound piled up (a Wi-Fi hiccup), skip ahead.
+        if (_buffer.BufferedDuration > MaxDelay) _buffer.ClearBuffer();
+        var copy = pcm.ToArray();
+        _buffer.AddSamples(copy, 0, copy.Length);
+    }
+
+    public void Dispose()
+    {
+        try { _output.Stop(); } catch (Exception) { }
+        _output.Dispose();
+        _device.Dispose();
+    }
+}
+
+/// <summary>Captures what the default speakers play and hands it out as 48 kHz stereo 16-bit.</summary>
+internal sealed class SpeakerSource : IDisposable
+{
+    private readonly WasapiLoopbackCapture _capture;
+    private readonly MMDevice _device;
+    private readonly PcmConverter _converter;
+    private readonly Action<byte[]> _onAudio;
+
+    private SpeakerSource(MMDevice device, Action<byte[]> onAudio)
+    {
+        _device = device;
+        DeviceId = device.ID;
+        DeviceName = device.FriendlyName;
+        _onAudio = onAudio;
+        _capture = new WasapiLoopbackCapture(device);
+        _converter = new PcmConverter(_capture.WaveFormat, AudioBridge.SampleRate);
+        _capture.DataAvailable += OnData;
+        _capture.StartRecording();
+    }
+
+    public string DeviceId { get; }
+    public string DeviceName { get; }
+
+    public static string? DefaultDeviceId()
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var d = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            return d.ID;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
+
+    public static SpeakerSource? TryCreate(Action<byte[]> onAudio, out string? error)
+    {
+        error = null;
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            return new SpeakerSource(enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia), onAudio);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        {
+            error = ex.Message;
+            Log.Write($"Phone speaker: couldn't capture the PC's sound: {ex.Message}");
+            return null;
+        }
+    }
+
+    private void OnData(object? sender, WaveInEventArgs e)
+    {
+        if (e.BytesRecorded == 0) return;
+        var pcm = _converter.Convert(e.Buffer.AsSpan(0, e.BytesRecorded));
+        if (pcm.Length == 0) return;
+        // ~10 ms per capture callback: send as it comes, a kind byte in front.
+        var frame = new byte[pcm.Length + 1];
+        frame[0] = AudioBridge.SpeakerFrame;
+        pcm.CopyTo(frame, 1);
+        _onAudio(frame);
+    }
+
+    public void Dispose()
+    {
+        _capture.DataAvailable -= OnData;
+        try { _capture.StopRecording(); } catch (Exception) { }
+        _capture.Dispose();
+        _device.Dispose();
+    }
+}
+
+/// <summary>
+/// Turns captured audio (usually 32-bit float, any rate, any number of channels) into
+/// 16-bit stereo at <c>outRate</c>. Resampling is linear, which is fine for listening.
+/// </summary>
+internal sealed class PcmConverter
+{
+    private readonly int _channels, _bytesPerSample, _inRate, _outRate;
+    private readonly bool _float;
+    private float _prevL, _prevR;
+    private double _pos; // position of the next output sample, in input samples, relative to the current block
+
+    public PcmConverter(WaveFormat format, int outRate)
+    {
+        _channels = Math.Max(1, format.Channels);
+        _bytesPerSample = format.BitsPerSample / 8;
+        _inRate = format.SampleRate;
+        _outRate = outRate;
+        _float = format.Encoding == WaveFormatEncoding.IeeeFloat ||
+                 (format is WaveFormatExtensible ext && ext.SubFormat == NAudio.Dmo.AudioMediaSubtypes.MEDIASUBTYPE_IEEE_FLOAT);
+        if (_bytesPerSample is not (2 or 3 or 4)) throw new NotSupportedException($"{format.BitsPerSample}-bit audio");
+    }
+
+    public byte[] Convert(ReadOnlySpan<byte> input)
+    {
+        int frameBytes = _channels * _bytesPerSample;
+        int frames = input.Length / frameBytes;
+        if (frames == 0) return [];
+
+        var left = new float[frames];
+        var right = new float[frames];
+        for (int f = 0; f < frames; f++)
+        {
+            var at = input.Slice(f * frameBytes);
+            left[f] = Sample(at);
+            right[f] = _channels > 1 ? Sample(at.Slice(_bytesPerSample)) : left[f];
+        }
+
+        var output = new List<short>(frames * 2 * _outRate / _inRate + 4);
+        double step = (double)_inRate / _outRate;
+        // Sample index -1 is the last sample of the previous block, so blocks join smoothly.
+        while (_pos < frames - 1)
+        {
+            int i = (int)Math.Floor(_pos);
+            double t = _pos - i;
+            float l0 = i < 0 ? _prevL : left[i], r0 = i < 0 ? _prevR : right[i];
+            float l1 = left[i + 1], r1 = right[i + 1];
+            output.Add(ToShort(l0 + (l1 - l0) * t));
+            output.Add(ToShort(r0 + (r1 - r0) * t));
+            _pos += step;
+        }
+        _pos -= frames;
+        _prevL = left[frames - 1];
+        _prevR = right[frames - 1];
+
+        var bytes = new byte[output.Count * 2];
+        Buffer.BlockCopy(output.ToArray(), 0, bytes, 0, bytes.Length);
+        return bytes;
+    }
+
+    private float Sample(ReadOnlySpan<byte> b) => _bytesPerSample switch
+    {
+        4 when _float => BitConverter.ToSingle(b),
+        4 => BitConverter.ToInt32(b) / 2147483648f,
+        3 => ((b[0] << 8 | b[1] << 16 | b[2] << 24) >> 8) / 8388608f,
+        _ => BitConverter.ToInt16(b) / 32768f,
+    };
+
+    private static short ToShort(double v) => (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue);
+}

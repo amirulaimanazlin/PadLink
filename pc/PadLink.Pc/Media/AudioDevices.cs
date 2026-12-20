@@ -1,0 +1,90 @@
+using System.Runtime.InteropServices;
+using NAudio.CoreAudioApi;
+
+namespace PadLink.Pc.Media;
+
+/// <summary>One playback or recording device, as the phone shows it.</summary>
+internal sealed record AudioDevice(string Id, string Name, bool IsDefault);
+
+/// <summary>
+/// Lists the PC's speakers/headphones and microphones and changes the default ones, like the
+/// Sound settings page does. See docs/PROTOCOL.md, "Audio devices".
+/// </summary>
+internal static class AudioDevices
+{
+    public static List<AudioDevice> List(DataFlow flow)
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        string? defaultId = null;
+        try
+        {
+            using var d = enumerator.GetDefaultAudioEndpoint(flow, Role.Multimedia);
+            defaultId = d.ID;
+        }
+        catch (COMException) { } // no device of this kind
+
+        var result = new List<AudioDevice>();
+        foreach (var device in enumerator.EnumerateAudioEndPoints(flow, DeviceState.Active))
+        {
+            using (device)
+            {
+                string name;
+                try { name = device.FriendlyName; }
+                catch (COMException) { continue; }
+                result.Add(new AudioDevice(device.ID, name, device.ID == defaultId));
+            }
+        }
+        return result.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>Makes <paramref name="id"/> the default device for every role (apps, calls, system sounds).</summary>
+    public static bool SetDefault(string id)
+    {
+        // Only ids of devices that exist: never pass arbitrary phone input to Windows.
+        if (!List(DataFlow.Render).Concat(List(DataFlow.Capture)).Any(d => d.Id == id)) return false;
+        if (Input.NativeInput.DryRun)
+        {
+            Log.Write($"[dry-run] default audio device -> {id}");
+            return true;
+        }
+        var config = (IPolicyConfig)new PolicyConfigClient();
+        try
+        {
+            foreach (var role in new[] { ERole.Console, ERole.Multimedia, ERole.Communications })
+                Marshal.ThrowExceptionForHR(config.SetDefaultEndpoint(id, role));
+            return true;
+        }
+        catch (COMException ex)
+        {
+            Log.Write($"Couldn't change the default audio device: {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(config);
+        }
+    }
+
+    private enum ERole { Console = 0, Multimedia = 1, Communications = 2 }
+
+    // Undocumented but stable since Windows 7; it's what the Sound control panel itself uses.
+    [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
+    private class PolicyConfigClient { }
+
+    [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat(string deviceId, IntPtr format);
+        [PreserveSig] int GetDeviceFormat(string deviceId, bool useDefault, IntPtr format);
+        [PreserveSig] int ResetDeviceFormat(string deviceId);
+        [PreserveSig] int SetDeviceFormat(string deviceId, IntPtr endpointFormat, IntPtr mixFormat);
+        [PreserveSig] int GetProcessingPeriod(string deviceId, bool useDefault, IntPtr defaultPeriod, IntPtr minPeriod);
+        [PreserveSig] int SetProcessingPeriod(string deviceId, IntPtr period);
+        [PreserveSig] int GetShareMode(string deviceId, IntPtr mode);
+        [PreserveSig] int SetShareMode(string deviceId, IntPtr mode);
+        [PreserveSig] int GetPropertyValue(string deviceId, IntPtr key, IntPtr value);
+        [PreserveSig] int SetPropertyValue(string deviceId, IntPtr key, IntPtr value);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ERole role);
+        [PreserveSig] int SetEndpointVisibility(string deviceId, bool visible);
+    }
+}

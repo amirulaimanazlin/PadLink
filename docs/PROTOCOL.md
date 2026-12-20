@@ -266,3 +266,46 @@ The PC app also serves a browser client (`pc/PadLink.Pc/Web/wwwroot`, built into
 - The browser keeps its device id (`web-` + 32 hex), the PC's id and the pairing key in
   `localStorage` for that address. It sends `ping` every 2 s and reconnects when the page is shown again.
 - Development: `--web-http` also serves it as plain HTTP on 127.0.0.1:47804 only.
+
+## Audio devices and lyrics (main session)
+
+PC → phone `{type:"audio_devices", outputs:[{id, name, default}], inputs:[…]}`: Windows' active
+speakers / headphones and microphones, sent on connect and when they change (checked every 2 s).
+Phone → PC `{type:"audio_device_set", id}` makes one the default for every role (apps, calls and
+system sounds), through the same `IPolicyConfig` interface Windows' Sound settings use. Only ids of
+devices that exist are accepted.
+
+`now_playing` also carries `album`, `positionMs` and `durationMs` (-1 if the player doesn't say).
+The position is the PC's estimate at sending time; the phone moves it on by the time since it
+arrived while `playing`. A new message goes out when the track, play state or position jumps
+(a seek), not every tick. The phone fetches lyrics itself from LRCLIB
+(`https://lrclib.net/api/get`, then `/api/search`), only when the user opens them.
+
+## Phone as mic and speaker (a second connection)
+
+The phone opens a **second TCP connection** to port 47802 with the usual hello / challenge / auth,
+adding `"channel":"audio"` to the hello. It doesn't replace the main session or count as a phone
+connecting. After `ready`, both directions use the encrypted frames, where a payload is either
+JSON (first byte `{`) or audio (first byte is the kind):
+
+| First byte | Direction | Payload |
+|---|---|---|
+| `1` | phone → PC | Microphone: 48 kHz mono 16-bit little-endian PCM, 20 ms per frame. |
+| `2` | PC → phone | PC sound: 48 kHz stereo 16-bit little-endian PCM, as captured (~10–60 ms per frame). |
+
+JSON on this connection:
+
+- phone → PC `{type:"audio_start", mic, speaker}`: what to turn on (sent again to change it).
+- phone → PC `{type:"ping", id}` every 2 s; the PC answers `pong` and `audio_status`. Either side drops it after 6 s of silence.
+- PC → phone `{type:"audio_status", mic, micDevice, speaker, speakerDevice, error}`: `mic` is
+  `on`, `off`, `no_cable` or `error`; `micDevice` is what to pick as the microphone in apps
+  ("CABLE Output (VB-Audio Virtual Cable)"); `speaker` is `on`, `off` or `error`.
+
+- **Mic:** the PC plays the phone's sound into VB-CABLE's "CABLE Input" (WASAPI shared mode), so it
+  comes out of "CABLE Output", a microphone any app can pick. Windows can't add a microphone without
+  a driver, hence the cable. If more than 160 ms piles up (Wi-Fi hiccups), it skips ahead.
+- **Speaker:** WASAPI loopback capture of the default output, converted to 48 kHz stereo 16-bit. It
+  follows the default output if it changes. The PC queues at most 24 frames for the phone and drops
+  the oldest beyond that; the phone plays with ~120 ms of buffer and drops what doesn't fit.
+- One audio connection at a time: a new one replaces the old. On the phone a foreground service
+  (types microphone / mediaPlayback, with a notification) keeps it going with the screen off.

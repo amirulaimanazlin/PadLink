@@ -13,6 +13,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly BeaconService _beacon;
     private readonly ControlServer _server;
     private readonly Media.MediaHandler _media;
+    private readonly Media.AudioBridge _audio;
     private readonly Web.WebServer _web;
     private Web.WebLinkForm? _webLinkForm;
     private Updater? _updater;
@@ -64,6 +65,9 @@ internal sealed class TrayContext : ApplicationContext
         _ = new Input.MouseHandler(_server);
         _ = new Input.KeyboardHandler(_server);
         _media = new Media.MediaHandler(_server);
+        // Phone as mic / speaker, over its own audio connection.
+        _audio = new Media.AudioBridge();
+        _server.AudioSessionHandler = _audio.RunAsync;
         _ = new Power.PowerHandler(_server, _settings);
         _ = new Apps.AppSwitcher(_server);
         _ = new Clipboard.ClipboardHandler(_server, OnUi);
