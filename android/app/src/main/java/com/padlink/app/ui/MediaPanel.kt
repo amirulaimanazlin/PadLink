@@ -166,6 +166,9 @@ private fun NowPlayingCard(
 ) {
     fun control(action: MediaAction) =
         send(if (player != null) InputEvent.MediaControl(player.id, action) else InputEvent.Media(action))
+    // Where the last skip went (target, when, the position the PC reported then). Players like Chrome
+    // report their position late, so the next skip counts from here until the PC reports a new one.
+    var skipped by remember(player?.id) { mutableStateOf<Triple<Long, Long, Long>?>(null) }
     val playing = np?.playing == true
     val onArt = Color.White
 
@@ -189,12 +192,18 @@ private fun NowPlayingCard(
         return
     }
 
+    val reportedPosition = np.positionMs
+    @Suppress("NAME_SHADOWING")
+    val np = skipped?.takeIf { it.third == reportedPosition && SystemClock.elapsedRealtime() - it.second < 60_000 }
+        ?.let { np.copy(positionMs = it.first, receivedAt = it.second) } ?: np
+
     // Long videos and streams (10 min+) the player can seek in get 10 s back / ahead.
     val canSkip = player != null && player.canSeek && np.durationMs >= SKIP_FROM_MS && np.positionMs >= 0
     fun skip(deltaMs: Long) {
         if (player == null) return
         val target = (np.positionAt(SystemClock.elapsedRealtime()) + deltaMs).coerceIn(0, np.durationMs)
         send(InputEvent.MediaSeek(player.id, target))
+        skipped = Triple(target, SystemClock.elapsedRealtime(), reportedPosition)
     }
     // Double-tap the cover's left or right half: 10 s back / ahead, or the previous / next track.
     var flash by remember { mutableStateOf<Pair<Boolean, Long>?>(null) } // (forward, when)
