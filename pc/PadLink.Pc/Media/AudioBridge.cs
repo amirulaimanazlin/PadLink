@@ -27,6 +27,12 @@ internal sealed class AudioBridge
     /// <summary>Whether a phone is streaming right now (the tray shows it).</summary>
     public bool Active => _current is { IsCancellationRequested: false };
 
+    /// <summary>
+    /// A phone wants to be the microphone but VB-CABLE is missing: the tray offers to install it.
+    /// <c>asked</c> = the user tapped "Set up on the PC" (rather than just turning the mic on).
+    /// </summary>
+    public event Action<string, bool>? CableNeeded;
+
     public async Task RunAsync(string phoneName, SecureChannel channel, CancellationToken ct)
     {
         // One audio connection at a time: a new one (a reconnect, another phone) replaces the old.
@@ -53,6 +59,7 @@ internal sealed class AudioBridge
         SpeakerSource? speaker = null;
         bool wantMic = false, wantSpeaker = false;
         string? micError = null, speakerError = null;
+        bool offered = false;
 
         void Apply()
         {
@@ -86,6 +93,8 @@ internal sealed class AudioBridge
             speaker = !wantSpeaker ? "off" : speaker is not null ? "on" : "error",
             speakerDevice = speaker?.DeviceName ?? "",
             error = micError is not null && micError != MicSink.NoCable ? micError : speakerError ?? "",
+            cableSetup = CableInstaller.State,
+            cableError = CableInstaller.Error,
         };
 
         try
@@ -116,6 +125,11 @@ internal sealed class AudioBridge
                         Apply();
                         Log.Write($"Audio for '{phoneName}': mic {(mic is not null ? "on" : wantMic ? $"failed ({micError})" : "off")}, " +
                                   $"speaker {(speaker is not null ? "on" : wantSpeaker ? $"failed ({speakerError})" : "off")}");
+                        if (wantMic && micError == MicSink.NoCable && !offered)
+                        {
+                            offered = true;
+                            CableNeeded?.Invoke(phoneName, false);
+                        }
                         SendJson(Status());
                         break;
                     case "ping":
@@ -123,6 +137,9 @@ internal sealed class AudioBridge
                         long id = message.TryGetProperty("id", out var i) && i.TryGetInt64(out var v) ? v : 0;
                         SendJson(new { type = "pong", id });
                         SendJson(Status());
+                        break;
+                    case "audio_setup":
+                        CableNeeded?.Invoke(phoneName, true);
                         break;
                     case "bye":
                         return;

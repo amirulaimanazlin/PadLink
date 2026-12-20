@@ -83,10 +83,13 @@ on (with a Stop button), and it keeps going with the screen off.
 
 - **Speaker:** the phone plays whatever the PC's default speakers play. Turn the PC's own speakers
   down if you only want it on the phone.
-- **Microphone:** Windows can only add a microphone with a driver, so the PC needs the free
-  [VB-CABLE](https://vb-audio.com/Cable/) once: download it, unzip, run `VBCABLE_Setup_x64.exe` as
-  administrator and restart. PadLink plays the phone's mic into the cable; in Discord pick
-  **Settings → Voice & Video → Input Device → CABLE Output**. The phone tells you if the cable is missing.
+- **Microphone:** Windows can only add a microphone through a driver, so the PC needs the free
+  [VB-CABLE](https://vb-audio.com/Cable/) by VB-Audio once. PadLink sets it up for you: turn the mic on
+  (or tap **Set up on the PC** on the phone, or use the tray menu's **Set up the phone as a microphone…**)
+  and click **Yes** on the PC. PadLink downloads VB-Audio's driver pack from vb-audio.com, checks the
+  installer is signed by VB-Audio, and runs it (Windows asks for permission). PadLink can't ship the
+  driver itself: VB-Audio's licence doesn't allow it. Then in Discord pick
+  **Settings → Voice & Video → Input Device → CABLE Output**.
 - Using both at once? Phone headphones avoid friends hearing themselves.
 
 Sound is sent over its own encrypted connection (48 kHz, uncompressed, about 2.3 Mbit/s with both on),

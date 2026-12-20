@@ -68,6 +68,9 @@ object AudioLink {
         val micDevice: String = "",
         val speakerDevice: String = "",
         val error: String? = null,
+        /** VB-CABLE set-up on the PC: "", "installing", "done", "restart" or "failed". */
+        val cableSetup: String = "",
+        val cableError: String = "",
     ) {
         val active get() = mic || speaker
     }
@@ -109,6 +112,14 @@ object AudioLink {
         job = null
         _state.value = State()
         context.applicationContext.stopService(Intent(context.applicationContext, AudioService::class.java))
+    }
+
+    @Volatile private var channel: SecureChannel? = null
+
+    /** Asks the PC to offer installing VB-CABLE (the person clicks Yes there). */
+    fun requestCableSetup() {
+        val ch = channel ?: return
+        scope.launch { runCatching { ch.send(JSONObject().put("type", "audio_setup")) } }
     }
 
     // ------------------------------------------------------------ connection
@@ -156,6 +167,7 @@ object AudioLink {
         frames.writeJson(JSONObject().put("type", "auth").put("proof", Crypto.hmac(pairKey, Crypto.utf8("phone-auth"), nP, nC).b64()))
         val okm = Crypto.hkdf(pairKey, nP + nC, "padlink session v1", 64)
         val ch = SecureChannel(frames, sendKey = okm.copyOfRange(0, 32), receiveKey = okm.copyOfRange(32, 64))
+        channel = ch
         if (ch.receive().type != "ready") throw IOException("Unexpected answer")
         socket.soTimeout = 6_000
 
@@ -190,6 +202,7 @@ object AudioLink {
             }
         } finally {
             player?.release()
+            channel = null
         }
     }
 
@@ -207,6 +220,8 @@ object AudioLink {
             micDevice = message.optString("micDevice").take(120),
             speakerDevice = message.optString("speakerDevice").take(120),
             error = message.optString("error").take(200).ifBlank { null },
+            cableSetup = message.optString("cableSetup").take(20),
+            cableError = message.optString("cableError").take(300),
         )
     }
 

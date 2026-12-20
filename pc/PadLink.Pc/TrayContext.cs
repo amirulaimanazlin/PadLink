@@ -68,6 +68,7 @@ internal sealed class TrayContext : ApplicationContext
         // Phone as mic / speaker, over its own audio connection.
         _audio = new Media.AudioBridge();
         _server.AudioSessionHandler = _audio.RunAsync;
+        _audio.CableNeeded += (phoneName, asked) => OnUi(() => OfferCable(phoneName, asked));
         _ = new Power.PowerHandler(_server, _settings);
         _ = new Apps.AppSwitcher(_server);
         _ = new Clipboard.ClipboardHandler(_server, OnUi);
@@ -89,6 +90,14 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_addressesItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Use from a phone's browser…", null, (_, _) => ShowWebLink()));
+        var cableItem = new ToolStripMenuItem("Set up the phone as a microphone…", null, (_, _) => OfferCable(null, asked: true));
+        menu.Opening += (_, _) =>
+        {
+            bool installed = Media.CableInstaller.IsInstalled;
+            cableItem.Text = installed ? "Phone as microphone: ready (VB-CABLE installed)" : "Set up the phone as a microphone…";
+            cableItem.Enabled = !installed;
+        };
+        menu.Items.Add(cableItem);
         menu.Items.Add(_pairedMenu);
         menu.Items.Add(_toggleItem);
         var powerItem = new ToolStripMenuItem("Allow power controls from phones")
@@ -223,6 +232,45 @@ internal sealed class TrayContext : ApplicationContext
         _pairings.Remove(phone.Id);
         _server.Disconnect(phone.Id);
         RefreshState();
+    }
+
+    private bool _cableDeclined, _cableAsking;
+
+    /// <summary>
+    /// Offers to install VB-CABLE (the phone-as-microphone needs it). Asked once per run when a
+    /// phone turns its mic on; every time the user asks for it (phone button or tray menu).
+    /// </summary>
+    private async void OfferCable(string? phoneName, bool asked)
+    {
+        if (Media.CableInstaller.IsInstalled || _cableAsking) return;
+        if (Input.NativeInput.DryRun)
+        {
+            Log.Write($"[dry-run] would offer to install VB-CABLE (phone: {phoneName ?? "tray menu"}, asked: {asked})");
+            return;
+        }
+        if (!asked && _cableDeclined) return;
+        _cableAsking = true;
+        try
+        {
+            var who = phoneName is null ? "To use your phone as this PC's microphone (in Discord and other apps)" : $"“{phoneName}” wants to be this PC's microphone. For that";
+            var answer = MessageBox.Show(
+                $"{who}, PadLink needs VB-CABLE, a free virtual audio driver by VB-Audio.\n\n" +
+                "Download it from vb-audio.com and install it now? Windows will ask for permission.",
+                "PadLink: phone as microphone", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button1, MessageBoxOptions.DefaultDesktopOnly);
+            if (answer != DialogResult.Yes)
+            {
+                _cableDeclined = true;
+                return;
+            }
+            ShowBalloon("Downloading and installing VB-CABLE…", ToolTipIcon.Info);
+            var (success, message) = await Media.CableInstaller.InstallAsync();
+            ShowBalloon(message, success ? ToolTipIcon.Info : ToolTipIcon.Warning);
+        }
+        finally
+        {
+            _cableAsking = false;
+        }
     }
 
     private void ShowBalloon(string message, ToolTipIcon icon) =>

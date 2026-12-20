@@ -331,3 +331,13 @@ Phone → PC:
 `now_playing` and the `media` keys still work as before, for the web version and older phones. The
 phone shows the player the user picked while it's there; otherwise one that's playing (the current
 one first), else the current one.
+
+### VB-CABLE set-up (1.4)
+
+`audio_status` also carries `cableSetup` (`""`, `installing`, `done`, `restart` or `failed`) and
+`cableError`. Phone → PC `{type:"audio_setup"}` on the audio connection asks the PC to offer
+installing VB-CABLE. The PC also offers it, once per run, when a phone turns the mic on without the
+cable. The PC asks the person at the PC first (Yes / No). On Yes it downloads VB-Audio's driver pack
+over HTTPS from `download.vb-audio.com`, checks with WinVerifyTrust that the installer's Authenticode
+signature is valid and is VB-Audio's (Vincent Burel), and runs it elevated with `-i -h`. Windows shows
+its permission prompt. The mic starts by itself at the next ping once the cable shows up.

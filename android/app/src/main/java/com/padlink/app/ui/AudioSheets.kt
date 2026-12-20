@@ -305,11 +305,20 @@ private fun MicStatus(state: AudioLink.State) {
         AudioLink.PcSide.NoCable -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("One-time setup on the PC", fontWeight = FontWeight.Bold)
-                Text(
-                    "Windows can only add a microphone with a driver. Install the free VB-CABLE on the PC: " +
-                        "download it from vb-audio.com/Cable, unzip, run VBCABLE_Setup_x64 as administrator, and restart the PC. " +
-                        "Then turn this on again and pick “CABLE Output” as the microphone in Discord."
-                )
+                when (state.cableSetup) {
+                    "installing" -> Text("Installing VB-CABLE on the PC… Click Yes if Windows asks for permission there.")
+                    "restart" -> Text("VB-CABLE is installed. Restart the PC to finish, then turn this on again.")
+                    else -> {
+                        Text(
+                            "Windows needs a free driver, VB-CABLE, to add a microphone. Tap below, then click Yes on the PC: " +
+                                "PadLink downloads it from VB-Audio and installs it. The mic turns on by itself when it's done."
+                        )
+                        if (state.cableSetup == "failed" && state.cableError.isNotBlank()) {
+                            Text(state.cableError, color = MaterialTheme.colorScheme.error)
+                        }
+                        FilledTonalButton(onClick = AudioLink::requestCableSetup) { Text("Set up on the PC") }
+                    }
+                }
             }
         }
         AudioLink.PcSide.Error -> Text(
