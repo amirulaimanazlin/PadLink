@@ -79,6 +79,7 @@ internal sealed class TrayContext : ApplicationContext
         _ = new Clipboard.ClipboardHandler(_server, OnUi);
         _files = new Transfers.FileTransfer(_server, OnUi, (message, path) => OnUi(() => Notify(message, path)));
         _ = new Power.AwayAction(_server, _settings, OnUi);
+        _ = new Apps.ScreenPeek(_server, _settings, message => OnUi(() => ShowBalloon(message, ToolTipIcon.Info)));
 
         // The web version: the same controls in a phone's browser, served from this PC.
         _web = new Web.WebServer(_server);
@@ -121,6 +122,18 @@ internal sealed class TrayContext : ApplicationContext
             _settings.Save();
         };
         menu.Items.Add(powerItem);
+        var screenItem = new ToolStripMenuItem("Let phones see the screen")
+        {
+            Checked = _settings.AllowScreenPeek,
+            CheckOnClick = true,
+            ToolTipText = "A paired phone can take a still picture of this PC's screen (its Screen tab)",
+        };
+        screenItem.CheckedChanged += (_, _) =>
+        {
+            _settings.AllowScreenPeek = screenItem.Checked;
+            _settings.Save();
+        };
+        menu.Items.Add(screenItem);
         var startupItem = new ToolStripMenuItem("Start with Windows")
         {
             Checked = StartWithWindows.IsOn,

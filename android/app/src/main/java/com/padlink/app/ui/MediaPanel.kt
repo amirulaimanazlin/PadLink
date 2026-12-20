@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -203,13 +204,15 @@ private fun NowPlayingCard(
         else control(if (forward) MediaAction.Next else MediaAction.Previous)
         flash = forward to SystemClock.elapsedRealtime()
     }
+    val latestDoubleTap = rememberUpdatedState<(Boolean) -> Unit> { doubleTap(it) }
 
     // The cover, square, with the title over a dark fade at its foot.
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(1f).clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer)))
-            .pointerInput(canSkip, player?.id) {
-                detectTapGestures(onDoubleTap = { offset -> doubleTap(forward = offset.x > size.width / 2) })
+            .pointerInput(Unit) {
+                // Always the latest position and player, not the ones from when the tab opened.
+                detectTapGestures(onDoubleTap = { offset -> latestDoubleTap.value(offset.x > size.width / 2) })
             },
     ) {
         if (cover != null) {

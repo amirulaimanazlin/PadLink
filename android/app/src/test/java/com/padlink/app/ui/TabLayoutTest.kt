@@ -13,7 +13,7 @@ class TabLayoutTest {
 
     @Test
     fun savedLayoutRoundTrips() {
-        val layout = TabLayout().move(NavItem.Power, -6).setShown(NavItem.Slides, false)
+        val layout = TabLayout().move(NavItem.Power, -7).setShown(NavItem.Slides, false)
         val back = TabLayout.parse(layout.orderString(), layout.hiddenString())
         assertEquals(layout, back)
         assertEquals(NavItem.Power, back.shown.first())

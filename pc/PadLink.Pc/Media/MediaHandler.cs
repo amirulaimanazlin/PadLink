@@ -383,7 +383,8 @@ internal sealed class MediaHandler : IDisposable
             {
                 if (!message.TryGetProperty("positionMs", out var pos) || !pos.TryGetInt64(out long ms) || ms < 0) return;
                 if (NativeInput.DryRun) { Log.Write($"[dry-run] media_seek {id} {ms}"); return; }
-                await session.TryChangePlaybackPositionAsync(TimeSpan.FromMilliseconds(ms).Ticks);
+                bool moved = await session.TryChangePlaybackPositionAsync(TimeSpan.FromMilliseconds(ms).Ticks);
+                Log.Write($"Seek {session.SourceAppUserModelId} to {TimeSpan.FromMilliseconds(ms):h\\:mm\\:ss}: {(moved ? "done" : "the player refused")}");
             }
             else
             {

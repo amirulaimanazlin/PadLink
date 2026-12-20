@@ -387,3 +387,7 @@ PC → phone `ring {}`: the phone rings at alarm volume for up to 30 s, even on 
 ## When the phone leaves (1.6)
 
 Phone → PC `away_action {action: "none" | "lock" | "sleep" | "shutdown"}`, sent on every connection. If the connection drops without a `bye` and the phone hasn't come back within 30 s, the PC locks, or shows a 30 s countdown that can be cancelled and then sleeps or shuts down (locks instead if power controls are off). Drops while the PC itself sleeps or wakes don't count.
+
+## Screen snapshots (1.6)
+
+Phone → PC `screen_peek {monitor}` (−1: the screen with the mouse). The PC replies with `screen_shot {id, part, parts, width, height, monitor, monitors, data}`: a JPEG (at most 1600 px on its long side) in Base64, split into parts of 48 000 characters sent in order. It replies `screen_denied {message}` to browsers, while "Let phones see the screen" is off in the tray menu, or if the capture fails. The PC shows a notice at most every 5 minutes while a phone looks.

@@ -45,6 +45,7 @@ class PadLinkApp : Application() {
     val discoveryLock = Mutex()
     val connection by lazy { PcConnection(store, scope).also { it.extraHandler = ::handle } }
     val transfers by lazy { Transfers(this, connection, scope) }
+    val screen by lazy { com.padlink.app.companion.ScreenPeek(connection) }
 
     private val prefs by lazy { getSharedPreferences("padlink_settings", Context.MODE_PRIVATE) }
     private val _companion by lazy {
@@ -92,7 +93,7 @@ class PadLinkApp : Application() {
             Ringer.start(this)
             true
         }
-        else -> transfers.handle(message)
+        else -> screen.handle(message) || transfers.handle(message)
     }
 
     private companion object {

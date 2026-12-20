@@ -81,6 +81,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     Slides("Slides", PadIcons.Slideshow),
     Apps("Apps", PadIcons.Apps),
     Power("Power", PadIcons.Power),
+    Screen("Screen", PadIcons.Monitor),
 }
 
 /**
@@ -108,6 +109,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     val discordChannels by vm.discordChannels.collectAsStateWithLifecycle()
     val companion by vm.companion.collectAsStateWithLifecycle()
     val transfers by vm.transfers.items.collectAsStateWithLifecycle()
+    val screen by vm.screen.state.collectAsStateWithLifecycle()
     // A page that was just hidden in Settings: go back to the trackpad.
     // The Discord tab only while Discord is open on the PC.
     val pages = tabs.shown.filter { it != NavItem.Discord || status.discordRunning }
@@ -211,6 +213,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                     Tab.Slides -> SlidesPanel { send(it) }
                     Tab.Apps -> AppsPanel(status) { send(it) }
                     Tab.Power -> PowerPanel(state.pc.name, status, { send(it) }, vm.connection::dismissNotice)
+                    Tab.Screen -> ScreenPanel(screen, vm::peekScreen)
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -268,6 +271,7 @@ private val Tab.nav: NavItem
         Tab.Slides -> NavItem.Slides
         Tab.Apps -> NavItem.Apps
         Tab.Power -> NavItem.Power
+        Tab.Screen -> NavItem.Screen
     }
 
 /** Icons of the pages, in one slim row, for while the keyboard hides the bottom bar. */

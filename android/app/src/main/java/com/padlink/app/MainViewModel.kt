@@ -25,6 +25,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val discovery: DiscoveryClient = padlink.discovery
     val connection: PcConnection = padlink.connection
     val transfers = padlink.transfers
+    val screen = padlink.screen
+    fun peekScreen(monitor: Int = -1) { viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { screen.request(monitor) } }
     val companion = padlink.companion
     fun setCompanion(value: CompanionSettings) = padlink.setCompanion(value)
     val updater = com.padlink.app.update.AppUpdater(app)
