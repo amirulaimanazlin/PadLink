@@ -167,27 +167,40 @@ private fun NowPlayingCard(np: NowPlaying?, player: MediaPlayer?, send: (InputEv
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             )
+            // Long videos and streams (10 min+) the player can seek in get "10 s back / ahead.
+            val canSkip = player != null && player.canSeek && np != null &&
+                np.durationMs >= SKIP_FROM_MS && np.positionMs >= 0
+            fun skip(deltaMs: Long) {
+                if (player == null || np == null) return
+                val target = (np.positionAt(SystemClock.elapsedRealtime()) + deltaMs).coerceIn(0, np.durationMs)
+                send(InputEvent.MediaSeek(player.id, target))
+            }
+            // Streams often can't skip tracks: leave the greyed-out buttons away then.
+            val trackButtons = player == null || player.canPrevious || player.canNext
+            val side = if (canSkip && trackButtons) 52.dp else 60.dp
             Spacer(Modifier.height(8.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledTonalIconButton(
+                if (canSkip) SkipButton(back = true, side, sideButtonColors) { skip(-SKIP_MS) }
+                if (trackButtons) FilledTonalIconButton(
                     onClick = { control(MediaAction.Previous) },
-                    Modifier.size(60.dp),
+                    Modifier.size(side),
                     enabled = player?.canPrevious != false,
                     colors = sideButtonColors,
-                ) { Icon(PadIcons.SkipPrevious, "Previous track", Modifier.size(30.dp)) }
-                FilledIconButton(onClick = { control(MediaAction.PlayPause) }, Modifier.size(84.dp)) {
-                    Icon(if (playing) PadIcons.Pause else PadIcons.Play, if (playing) "Pause" else "Play", Modifier.size(44.dp))
+                ) { Icon(PadIcons.SkipPrevious, "Previous track", Modifier.size(28.dp)) }
+                FilledIconButton(onClick = { control(MediaAction.PlayPause) }, Modifier.size(if (canSkip && trackButtons) 76.dp else 84.dp)) {
+                    Icon(if (playing) PadIcons.Pause else PadIcons.Play, if (playing) "Pause" else "Play", Modifier.size(42.dp))
                 }
-                FilledTonalIconButton(
+                if (trackButtons) FilledTonalIconButton(
                     onClick = { control(MediaAction.Next) },
-                    Modifier.size(60.dp),
+                    Modifier.size(side),
                     enabled = player?.canNext != false,
                     colors = sideButtonColors,
-                ) { Icon(PadIcons.SkipNext, "Next track", Modifier.size(30.dp)) }
+                ) { Icon(PadIcons.SkipNext, "Next track", Modifier.size(28.dp)) }
+                if (canSkip) SkipButton(back = false, side, sideButtonColors) { skip(SKIP_MS) }
             }
         }
     }
@@ -298,12 +311,19 @@ private fun VolumeCard(status: PcStatus, volumeKeysControlPc: Boolean, setVolume
             Text("PC volume", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
             val level = status.volume
             if (level == null) {
-                Text(
-                    "PadLink can't see any speakers on the PC.",
-                    Modifier.padding(8.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // The PC couldn't read its volume: the volume keys still work.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { send(InputEvent.Media(MediaAction.Mute)) }) { Icon(PadIcons.VolumeOff, "Mute") }
+                    IconButton(onClick = { send(InputEvent.Media(MediaAction.VolumeDown)) }) { Icon(PadIcons.Remove, "Quieter") }
+                    Text(
+                        "Level unknown",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    IconButton(onClick = { send(InputEvent.Media(MediaAction.VolumeUp)) }) { Icon(PadIcons.Add, "Louder") }
+                }
             } else {
                 // While dragging, show the finger's value rather than the (slightly delayed) PC value.
                 var dragging by rememberSaveable { mutableStateOf(false) }
@@ -342,6 +362,34 @@ private fun VolumeCard(status: PcStatus, volumeKeysControlPc: Boolean, setVolume
                 Text("Phone volume buttons control the PC", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = volumeKeysControlPc, onCheckedChange = setVolumeKeysControlPc)
             }
+        }
+    }
+}
+
+private const val SKIP_MS = 10_000L
+private const val SKIP_FROM_MS = 10 * 60_000L
+
+/** "10 s back" / "10 s ahead": a circular arrow with 10 inside. */
+@Composable
+private fun SkipButton(
+    back: Boolean,
+    size: androidx.compose.ui.unit.Dp,
+    colors: androidx.compose.material3.IconButtonColors,
+    onClick: () -> Unit,
+) {
+    FilledTonalIconButton(onClick = onClick, Modifier.size(size), colors = colors) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                if (back) PadIcons.Replay else PadIcons.Forward,
+                if (back) "Back 10 seconds" else "Ahead 10 seconds",
+                Modifier.size(32.dp),
+            )
+            Text(
+                "10",
+                Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }

@@ -28,6 +28,12 @@ internal static class Program
         // browsers treat as secure, so it can be tested without accepting the certificate.
         Web.WebServer.DevLoopbackHttp = args.Contains("--web-http");
 
+        // A bug must never take the tray app down: log it and carry on.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => Log.Write($"Unexpected error (kept running): {e.Exception}");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Fatal error: {e.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write($"Background error: {e.Exception}"); e.SetObserved(); };
+
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayContext());
     }

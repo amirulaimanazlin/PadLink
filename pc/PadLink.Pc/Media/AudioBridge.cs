@@ -190,6 +190,19 @@ internal sealed class MicSink : IDisposable
     /// <summary>The cable's playback end (we play into it) and the name of its recording end.</summary>
     public static (string PlaybackId, string AppName)? FindCable()
     {
+        try
+        {
+            return CoreAudioThread.Run(FindCableHere);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Write($"Looking for VB-CABLE failed: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static (string PlaybackId, string AppName)? FindCableHere()
+    {
         var playback = AudioDevices.List(DataFlow.Render).FirstOrDefault(d => IsCable(d.Name, "Input"));
         if (playback is null) return null;
         var recording = AudioDevices.List(DataFlow.Capture).FirstOrDefault(d => IsCable(d.Name, "Output"));
@@ -215,7 +228,7 @@ internal sealed class MicSink : IDisposable
             using var enumerator = new MMDeviceEnumerator();
             return new MicSink(enumerator.GetDevice(cable.Value.PlaybackId), cable.Value.AppName);
         }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             error = ex.Message;
             Log.Write($"Phone mic: couldn't open the cable: {ex.Message}");
@@ -266,11 +279,14 @@ internal sealed class SpeakerSource : IDisposable
     {
         try
         {
-            using var enumerator = new MMDeviceEnumerator();
-            using var d = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            return d.ID;
+            return CoreAudioThread.Run(() =>
+            {
+                using var enumerator = new MMDeviceEnumerator();
+                using var d = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                return d.ID;
+            });
         }
-        catch (System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return null;
         }
@@ -284,7 +300,7 @@ internal sealed class SpeakerSource : IDisposable
             using var enumerator = new MMDeviceEnumerator();
             return new SpeakerSource(enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia), onAudio);
         }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             error = ex.Message;
             Log.Write($"Phone speaker: couldn't capture the PC's sound: {ex.Message}");

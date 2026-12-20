@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
  * - One finger: move the pointer (faster swipes go further).
  * - Tap: left click. Double tap: double click.
  * - Tap, then touch again and slide: drag (left button held until you lift).
- * - Two-finger tap: right click.
+ * - Two-finger tap, or touch and hold still for half a second: right click.
  * - Two-finger slide: scroll, both directions ("natural": content follows your fingers).
  *
  * Feed it every touch frame with [onFrame]; coordinates are in dp.
@@ -37,6 +37,7 @@ class TrackpadGestures(
     private var moved = false
     private var tapDrag = false
     private var dragging = false
+    private var held = false // this touch already right-clicked by holding still
     private var pendingX = 0f // movement before the slop was crossed, sent once it is
     private var pendingY = 0f
 
@@ -95,6 +96,17 @@ class TrackpadGestures(
         lastTime = timeMs
     }
 
+    /**
+     * Call now and then while a finger is down (touch frames stop when it's still): one finger
+     * held still for [HOLD_MS] right-clicks. Not after a tap (that finger may be about to drag).
+     */
+    fun onHold(timeMs: Long) {
+        if (!active || held || moved || tapDrag || maxPointers != 1) return
+        if (timeMs - startTime < HOLD_MS) return
+        held = true
+        emit(InputEvent.Click(MouseButton.Right))
+    }
+
     /** Ends any gesture, releasing a held drag button. Call when the pad goes away. */
     fun reset() {
         if (dragging) emit(InputEvent.Button(MouseButton.Left, down = false))
@@ -112,6 +124,7 @@ class TrackpadGestures(
         travel = 0f
         moved = false
         dragging = false
+        held = false
         pendingX = 0f
         pendingY = 0f
         val p = pointers.first()
@@ -128,7 +141,7 @@ class TrackpadGestures(
                 dragging = false
                 emit(InputEvent.Button(MouseButton.Left, down = false))
             }
-            moved -> Unit
+            moved || held -> Unit
             maxPointers >= 2 && duration <= TWO_FINGER_TAP_MS -> emit(InputEvent.Click(MouseButton.Right))
             maxPointers == 1 && duration <= TAP_MS -> {
                 emit(InputEvent.Click(MouseButton.Left))
@@ -179,6 +192,7 @@ class TrackpadGestures(
     companion object {
         const val SLOP_DP = 6f
         const val TAP_MS = 250L
+        const val HOLD_MS = 500L
         const val TWO_FINGER_TAP_MS = 350L
         const val TAP_DRAG_WINDOW_MS = 300L
         const val TAP_DRAG_RADIUS_DP = 40f

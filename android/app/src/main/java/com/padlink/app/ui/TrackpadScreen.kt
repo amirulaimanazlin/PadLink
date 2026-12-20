@@ -75,7 +75,7 @@ import kotlin.math.roundToInt
 private enum class MediaSheet { Lyrics, Devices, MicSpeaker }
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    Trackpad("Trackpad", PadIcons.Mouse),
+    Trackpad("Mouse", PadIcons.Mouse),
     Media("Media", PadIcons.MusicNote),
     Slides("Slides", PadIcons.Slideshow),
     Apps("Apps", PadIcons.Apps),
@@ -207,7 +207,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                             selected = tab == t,
                             onClick = { tab = t },
                             icon = { Icon(t.icon, contentDescription = null) },
-                            label = { Text(t.label, maxLines = 1, softWrap = false) },
+                            label = { Text(t.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                         )
                         if (t == Tab.Trackpad) {
                             // Not a tab: opens the phone keyboard over the trackpad.
@@ -215,7 +215,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                                 selected = false,
                                 onClick = { tab = Tab.Trackpad; keyboardOpen = true },
                                 icon = { Icon(PadIcons.Keyboard, contentDescription = null) },
-                                label = { Text("Keyboard", maxLines = 1, softWrap = false) },
+                                label = { Text("Keys", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                             )
                         }
                     }
@@ -344,7 +344,7 @@ private fun ColumnScope.TrackpadPanel(
     }
 
     Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val (first, last) = if (settings.leftHanded) MouseButton.Right to MouseButton.Left else MouseButton.Left to MouseButton.Right
         MouseButtonPad(first.name, first, send, Modifier.weight(3f))
         MouseButtonPad("", MouseButton.Middle, send, Modifier.weight(1f), description = "Middle")
@@ -376,7 +376,12 @@ private fun TouchPad(settings: TrackpadSettings, onEvent: (InputEvent) -> Unit, 
                 awaitPointerEventScope {
                     try {
                         while (true) {
-                            val event = awaitPointerEvent()
+                            // A still finger sends no events: check for a hold every 50 ms.
+                            val event = withTimeoutOrNull(50) { awaitPointerEvent() }
+                            if (event == null) {
+                                gestures.onHold(android.os.SystemClock.uptimeMillis())
+                                continue
+                            }
                             val time = event.changes.maxOf { it.uptimeMillis }
                             val down = event.changes
                                 .filter { it.pressed }
@@ -398,7 +403,7 @@ private fun TouchPad(settings: TrackpadSettings, onEvent: (InputEvent) -> Unit, 
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            "Slide to move · tap to click\nTwo fingers: scroll, or tap to right-click\nTap then slide to drag",
+            "Slide to move · tap to click\nHold still, or tap with two fingers: right-click\nTwo fingers slide: scroll · tap then slide: drag",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
             textAlign = TextAlign.Center,

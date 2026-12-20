@@ -74,7 +74,8 @@ internal sealed class MediaHandler : IDisposable
             case "audio_device_set":
                 if (message.TryGetProperty("id", out var idElement) && idElement.GetString() is { Length: > 0 and < 400 } id)
                 {
-                    AudioDevices.SetDefault(id);
+                    try { AudioDevices.SetDefault(id); }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Write($"Switching the sound device failed: {ex.Message}"); }
                     Publish(DevicesMessage(), ref _devices, ref _devicesKey);
                     _ = TickAsync(); // the volume shown is the new device's
                 }
@@ -158,7 +159,7 @@ internal sealed class MediaHandler : IDisposable
                 inputs = AudioDevices.List(NAudio.CoreAudioApi.DataFlow.Capture).Select(Item).ToList(),
             };
         }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidCastException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return new { type = "audio_devices", outputs = Array.Empty<object>(), inputs = Array.Empty<object>() };
         }

@@ -12,7 +12,9 @@ internal sealed record AudioDevice(string Id, string Name, bool IsDefault);
 /// </summary>
 internal static class AudioDevices
 {
-    public static List<AudioDevice> List(DataFlow flow)
+    public static List<AudioDevice> List(DataFlow flow) => CoreAudioThread.Run(() => ListHere(flow));
+
+    private static List<AudioDevice> ListHere(DataFlow flow)
     {
         using var enumerator = new MMDeviceEnumerator();
         string? defaultId = null;
@@ -38,7 +40,9 @@ internal static class AudioDevices
     }
 
     /// <summary>Makes <paramref name="id"/> the default device for every role (apps, calls, system sounds).</summary>
-    public static bool SetDefault(string id)
+    public static bool SetDefault(string id) => CoreAudioThread.Run(() => SetDefaultHere(id));
+
+    private static bool SetDefaultHere(string id)
     {
         // Only ids of devices that exist: never pass arbitrary phone input to Windows.
         if (!List(DataFlow.Render).Concat(List(DataFlow.Capture)).Any(d => d.Id == id)) return false;

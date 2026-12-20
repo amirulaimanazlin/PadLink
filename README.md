@@ -15,13 +15,14 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
 - [x] **Step 2 — Pairing + secure connection:** 6-digit code on first connect, then an
       authenticated, AES-GCM-encrypted session with a 2 s heartbeat and auto-reconnect.
 - [x] **Step 3 — Trackpad:** while connected, the phone is a trackpad: slide to move, tap to click,
-      two-finger tap to right-click, two-finger slide to scroll, tap-then-slide to drag, plus
+      hold still or two-finger tap to right-click, two-finger slide to scroll, tap-then-slide to drag, plus
       Left/Right buttons. Gesture logic has unit tests (`.\gradlew.bat testDebugUnitTest`).
 - [x] **Step 4 — Keyboard:** tap "Keyboard" on the trackpad screen. Typing (including suggestions,
-      autocorrect, swipe and voice typing) goes to the PC, plus a bar with Ctrl/Alt/Shift/Win, Esc,
+      autocorrect, swipe and voice typing) goes to the PC, plus Ctrl/Alt/Shift/Win and tabs of extra keys
+      (Keys, Arrows, F1–F12, Shortcuts) with no sideways scrolling: Esc,
       Tab, arrows, Home/End, PgUp/PgDn, Del, Start, PrtSc and F1–F12.
 - [x] **Step 5 — Media and slides:** a Media tab shows what's playing on the PC, with
-      play/pause/next/previous/stop, a live volume slider, mute, and the phone's volume buttons
+      play/pause/next/previous, ±10 s skip on long videos, a live volume slider, mute, and the phone's volume buttons
       controlling the PC's volume (can be switched off). A Slides tab is a presentation clicker:
       Start, From here, Black, End, big Next/Back, a talk timer, and volume buttons change slides.
 - [x] **Step 6 — Power and layout:** a Power tab locks, sleeps, turns off the screen, signs out,

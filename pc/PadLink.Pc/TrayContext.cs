@@ -267,6 +267,11 @@ internal sealed class TrayContext : ApplicationContext
             var (success, message) = await Media.CableInstaller.InstallAsync();
             ShowBalloon(message, success ? ToolTipIcon.Info : ToolTipIcon.Warning);
         }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Write($"VB-CABLE set-up failed: {ex}");
+            ShowBalloon($"Couldn't set up VB-CABLE: {ex.Message}", ToolTipIcon.Warning);
+        }
         finally
         {
             _cableAsking = false;

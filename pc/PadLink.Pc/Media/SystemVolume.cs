@@ -8,6 +8,12 @@ internal static class SystemVolume
     /// <summary>Volume 0–100 and mute state, or null if there's no output device.</summary>
     public static (int Level, bool Muted)? Get()
     {
+        try { return CoreAudioThread.Run(GetHere); }
+        catch (TimeoutException ex) { LogOnce($"Reading the volume: {ex.Message}"); return null; }
+    }
+
+    private static (int Level, bool Muted)? GetHere()
+    {
         try
         {
             return Use(v =>
@@ -17,14 +23,43 @@ internal static class SystemVolume
                 return ((int)Math.Round(level * 100), muted);
             });
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            LogOnce($"Reading the volume failed: {ex}");
+        }
+        // A second way in, through NAudio (its own COM wrappers).
+        try
+        {
+            using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+            using var device = enumerator.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
+            var v = device.AudioEndpointVolume;
+            return ((int)Math.Round(v.MasterVolumeLevelScalar * 100), v.Mute);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogOnce($"Reading the volume through NAudio failed too: {ex.GetType().Name}: {ex.Message}");
             return null;
         }
     }
 
+    private static string _lastError = "";
+
+    /// <summary>Logs each different failure once, not every 400 ms.</summary>
+    private static void LogOnce(string message)
+    {
+        if (message == _lastError) return;
+        _lastError = message;
+        Log.Write(message);
+    }
+
     /// <summary>Sets the volume (0–100). Like Windows' own slider, changing it unmutes.</summary>
     public static void Set(int level)
+    {
+        try { CoreAudioThread.Run(() => SetHere(level)); }
+        catch (TimeoutException ex) { Log.Write($"Couldn't set volume: {ex.Message}"); }
+    }
+
+    private static void SetHere(int level)
     {
         level = Math.Clamp(level, 0, 100);
         try
@@ -38,9 +73,21 @@ internal static class SystemVolume
                 return 0;
             });
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Log.Write($"Couldn't set volume: {ex.Message}");
+            Log.Write($"Couldn't set volume: {ex.GetType().Name}: {ex.Message}; trying NAudio");
+            try
+            {
+                using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+                using var device = enumerator.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render, NAudio.CoreAudioApi.Role.Multimedia);
+                var v = device.AudioEndpointVolume;
+                v.MasterVolumeLevelScalar = level / 100f;
+                if (v.Mute && level > 0) v.Mute = false;
+            }
+            catch (Exception ex2) when (ex2 is not OutOfMemoryException)
+            {
+                Log.Write($"Couldn't set volume through NAudio either: {ex2.GetType().Name}: {ex2.Message}");
+            }
         }
     }
 

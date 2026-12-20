@@ -36,11 +36,30 @@ class TrackpadGesturesTest {
         assertEquals(listOf(InputEvent.Click(MouseButton.Left)), events)
     }
 
-    @Test fun longPressWithoutMovingDoesNothing() {
+    @Test fun holdingStillIsRightClickOnce() {
         frame(Pointer(1, 100f, 100f))
-        frame(Pointer(1, 100f, 100f), dt = 600)
+        g.onHold(t + 300)
+        assertEquals(emptyList<InputEvent>(), events) // not yet
+        g.onHold(t + 520)
+        g.onHold(t + 700)
+        up(dt = 800)
+        assertEquals(listOf(InputEvent.Click(MouseButton.Right)), events)
+    }
+
+    @Test fun holdingAfterMovingDoesNothing() {
+        frame(Pointer(1, 100f, 100f))
+        frame(Pointer(1, 130f, 100f))
+        g.onHold(t + 600)
+        assertTrue(events.none { it is InputEvent.Click })
+    }
+
+    @Test fun holdingRightAfterATapKeepsTheDragReady() {
+        frame(Pointer(1, 100f, 100f))
         up()
-        assertEquals(emptyList<InputEvent>(), events)
+        events.clear()
+        frame(Pointer(1, 100f, 100f), dt = 100)
+        g.onHold(t + 600)
+        assertTrue(events.none { it is InputEvent.Click })
     }
 
     @Test fun slideMovesPointerInTheSameDirection() {
