@@ -252,9 +252,21 @@ object AudioLink {
 
     // ------------------------------------------------------------ speaker
 
-    /** Plays the PC's sound (48 kHz stereo 16-bit), dropping it rather than lagging behind. */
+    /**
+     * Plays the PC's sound (48 kHz stereo 16-bit) with an adaptive jitter buffer. Far from the
+     * router, Wi-Fi resends lost packets and sound arrives in bursts after stalls: when the
+     * buffer runs dry, it waits to refill and keeps more in hand from then on (up to 800 ms);
+     * after a calm spell it shrinks back. If more piles up than needed, it skips ahead so the
+     * sound doesn't drift behind the picture.
+     */
     private class Player {
         private val track: AudioTrack
+        private var written = 0L // frames handed to the track
+        private var targetMs = MIN_TARGET_MS
+        private var buffering = true
+        private var lastUnderruns = 0
+        private var calmSince = android.os.SystemClock.elapsedRealtime()
+        private var lastArrival = 0L
 
         init {
             val format = AudioFormat.Builder()
@@ -271,17 +283,58 @@ object AudioLink {
                         .build()
                 )
                 .setAudioFormat(format)
-                // ~120 ms of room: enough for Wi-Fi jitter, small enough to stay in sync.
-                .setBufferSizeInBytes(maxOf(min * 2, SAMPLE_RATE * 4 * 120 / 1000))
+                // Room for 1.5 s; how much is actually kept is decided below.
+                .setBufferSizeInBytes(maxOf(min * 2, SAMPLE_RATE * 4 * 3 / 2))
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .apply { if (android.os.Build.VERSION.SDK_INT >= 26) setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) }
                 .build()
-            track.play()
+            // Starts paused: play() once the first targetMs have arrived.
+        }
+
+        /** Frames written but not played yet. */
+        private fun queuedMs(): Long {
+            val played = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+            return maxOf(0L, written - played) * 1000 / SAMPLE_RATE
         }
 
         fun write(data: ByteArray, offset: Int, length: Int) {
-            // Non-blocking: if the buffer is full (sound piled up), the rest is dropped.
-            track.write(data, offset, length - length % 4, AudioTrack.WRITE_NON_BLOCKING)
+            val now = android.os.SystemClock.elapsedRealtime()
+            // The PC sends nothing while it's silent: a long gap is that, not bad Wi-Fi.
+            val longGap = lastArrival != 0L && now - lastArrival > SILENCE_GAP_MS
+            lastArrival = now
+
+            val underruns = track.underrunCount
+            if (underruns != lastUnderruns) {
+                lastUnderruns = underruns
+                if (!buffering) {
+                    if (!longGap) targetMs = minOf(targetMs + STEP_UP_MS, MAX_TARGET_MS)
+                    buffering = true
+                    track.pause()
+                }
+                calmSince = now
+            } else if (!buffering && now - calmSince > CALM_MS && targetMs > MIN_TARGET_MS) {
+                targetMs = maxOf(MIN_TARGET_MS, targetMs - STEP_DOWN_MS)
+                calmSince = now
+            }
+
+            // Too much in hand (a burst after a stall): skip this piece to catch up.
+            if (!buffering && queuedMs() > targetMs + SLACK_MS) return
+
+            val n = track.write(data, offset, length - length % 4, AudioTrack.WRITE_NON_BLOCKING)
+            if (n > 0) written += n / 4
+            if (buffering && queuedMs() >= targetMs) {
+                buffering = false
+                track.play()
+            }
+        }
+
+        companion object {
+            const val MIN_TARGET_MS = 150L
+            const val MAX_TARGET_MS = 800L
+            const val STEP_UP_MS = 100L
+            const val STEP_DOWN_MS = 25L
+            const val CALM_MS = 30_000L
+            const val SLACK_MS = 250L
+            const val SILENCE_GAP_MS = 500L
         }
 
         fun release() {

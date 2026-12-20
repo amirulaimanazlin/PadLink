@@ -305,7 +305,9 @@ JSON on this connection:
   comes out of "CABLE Output", a microphone any app can pick. Windows can't add a microphone without
   a driver, hence the cable. If more than 160 ms piles up (Wi-Fi hiccups), it skips ahead.
 - **Speaker:** WASAPI loopback capture of the default output, converted to 48 kHz stereo 16-bit. It
-  follows the default output if it changes. The PC queues at most 24 frames for the phone and drops
-  the oldest beyond that; the phone plays with ~120 ms of buffer and drops what doesn't fit.
+  follows the default output if it changes. The PC queues up to 100 frames (over a second) for the phone and drops
+  the oldest beyond that. The phone keeps an adaptive buffer: 150 ms to start, 100 ms more after each
+  stall (up to 800 ms), 25 ms less after every calm 30 s, and it skips ahead when more than 250 ms
+  beyond that piles up. A gap over 500 ms is taken as the PC being silent, not a stall.
 - One audio connection at a time: a new one replaces the old. On the phone a foreground service
   (types microphone / mediaPlayback, with a notification) keeps it going with the screen off.

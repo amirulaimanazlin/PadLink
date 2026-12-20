@@ -34,9 +34,10 @@ internal sealed class AudioBridge
         var previous = Interlocked.Exchange(ref _current, cts);
         try { previous?.Cancel(); } catch (ObjectDisposedException) { }
 
-        // Everything to the phone goes through one queue, so audio chunks keep their order and a
-        // slow network drops old sound instead of falling behind.
-        var outgoing = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(24)
+        // Everything to the phone goes through one queue, so audio chunks keep their order. It
+        // holds over a second of sound, so a Wi-Fi stall doesn't lose any: the phone skips
+        // ahead itself if it ends up too far behind.
+        var outgoing = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(100)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
