@@ -16,7 +16,9 @@ internal sealed class SlidesWatch
 {
     private static readonly string[] Processes = ["POWERPNT", "wpp", "simpress"];
     private static readonly string[] Titles =
-        ["Google Slides", " - Canva", "Canva -", "PowerPoint", "LibreOffice Impress", "Keynote", "Prezi"];
+        ["Google Slides", "PowerPoint", "LibreOffice Impress", "Keynote", "Prezi"];
+    // Canva as a whole word, with any dash around it ("Design – Canva"), but not "Canvas".
+    private static readonly System.Text.RegularExpressions.Regex CanvaTitle = new(@"\bCanva\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private readonly ControlServer _server;
     private readonly System.Threading.Timer _watch;
@@ -61,7 +63,7 @@ internal sealed class SlidesWatch
             sb.Clear();
             GetWindowText(hwnd, sb, sb.Capacity);
             string title = sb.ToString();
-            if (Titles.Any(t => title.Contains(t, StringComparison.OrdinalIgnoreCase)) && !title.Contains("PadLink", StringComparison.OrdinalIgnoreCase))
+            if ((Titles.Any(t => title.Contains(t, StringComparison.OrdinalIgnoreCase)) || CanvaTitle.IsMatch(title)) && !title.Contains("PadLink", StringComparison.OrdinalIgnoreCase))
             {
                 open = true;
                 return false;
