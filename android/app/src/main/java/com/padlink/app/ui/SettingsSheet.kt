@@ -3,6 +3,10 @@ package com.padlink.app.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +43,9 @@ fun SettingsSheet(
     companion: com.padlink.app.CompanionSettings,
     onCompanion: (com.padlink.app.CompanionSettings) -> Unit,
     updates: @Composable () -> Unit,
+    pcName: String,
+    latencyMs: Long?,
+    onDisconnect: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -47,6 +54,17 @@ fun SettingsSheet(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text("Settings", style = MaterialTheme.typography.titleLarge)
+            // The PC this phone is connected to, and the way to disconnect (the PC bar used to have it).
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(PadIcons.Monitor, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(pcName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("Encrypted" + (latencyMs?.let { " · $it ms" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.OutlinedButton(onClick = onDisconnect) { Text("Disconnect") }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
 
             SpeedSlider("Pointer speed", trackpad.pointerSpeed) { onTrackpad(trackpad.copy(pointerSpeed = it)) }
             SpeedSlider("Scroll speed", trackpad.scrollSpeed) { onTrackpad(trackpad.copy(scrollSpeed = it)) }

@@ -32,12 +32,15 @@ class TabLayoutTest {
     fun mouseCanNeverBeHidden() {
         assertTrue(NavItem.Mouse in TabLayout().setShown(NavItem.Mouse, false).shown)
         assertTrue(NavItem.Mouse in TabLayout.parse(null, "mouse,media").shown)
+        // Settings neither: it's the way back to this setting.
+        assertTrue(NavItem.Settings in TabLayout().setShown(NavItem.Settings, false).shown)
+        assertTrue(NavItem.Settings in TabLayout.parse(null, "settings").shown)
     }
 
     @Test
     fun movingPastTheEndsStaysPut() {
         val layout = TabLayout()
         assertEquals(layout, layout.move(NavItem.Mouse, -1))
-        assertEquals(layout, layout.move(NavItem.Power, 1))
+        assertEquals(layout, layout.move(NavItem.Settings, 1))
     }
 }

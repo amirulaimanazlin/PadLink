@@ -1,5 +1,11 @@
 package com.padlink.app.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.graphics.BitmapFactory
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -161,29 +167,9 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     Surface(Modifier.fillMaxSize()) {
         // The PC bar sits just above the tabs; while the phone keyboard is open (and the tabs are
         // hidden) it moves to the top, with a Hide button for the keyboard.
-        val pcBar = @Composable { atTop: Boolean ->
-            TopBar(
-                pcName = state.pc.name,
-                latencyMs = state.latencyMs,
-                status = status,
-                onBack = vm::disconnect,
-                onNowPlaying = { tab = Tab.Media },
-                barPlayer = status.players?.let { com.padlink.app.net.pickPlayer(it, chosenPlayer) },
-                onPlayPause = { player ->
-                    send(if (player != null) InputEvent.MediaControl(player.id, com.padlink.app.net.MediaAction.PlayPause) else InputEvent.Media(com.padlink.app.net.MediaAction.PlayPause))
-                },
-                keyboardOpen = if (keyboardOpen) true else null,
-                onKeyboard = { keyboardOpen = it },
-                onClipboard = { clipMessage = null; clipboardOpen = true },
-                onSettings = { settingsOpen = true },
-                modifier = if (atTop) Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                else Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
-            )
-        }
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (keyboardOpen) {
-                // While typing: just the PC bar on top (its keyboard button or Back closes the keyboard).
-                pcBar(true)
+                // While typing: nothing on top (Back or the keyboard's own button closes it).
             } else {
                 UpdateBanner(update, vm::installUpdate, vm.updater::dismiss, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
                 Spacer(Modifier.height(8.dp))
@@ -239,6 +225,9 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                     tabs = tabs, onTabs = vm::setTabs,
                     companion = companion, onCompanion = vm::setCompanion,
                     updates = { UpdateSection(vm.updater.currentVersion, update, vm::checkForUpdates, vm::installUpdate) },
+                    pcName = state.pc.name,
+                    latencyMs = state.latencyMs,
+                    onDisconnect = { settingsOpen = false; vm.disconnect() },
                     onDismiss = { settingsOpen = false },
                 )
             }
@@ -247,17 +236,13 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             }
 
             if (!keyboardOpen) {
-                pcBar(false)
-                NavigationBar {
-                    pages.forEach { item ->
-                        val t = Tab.entries.firstOrNull { it.nav == item }
-                        NavigationBarItem(
-                            selected = t != null && tab == t,
-                            // Keys isn't a page: it opens the phone keyboard over the trackpad.
-                            onClick = { if (t != null) tab = t else { tab = Tab.Trackpad; keyboardOpen = true } },
-                            icon = { Icon(item.icon, contentDescription = null) },
-                            label = { Text(item.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
-                        )
+                BottomBar(pages, tab.nav) { item ->
+                    when (item) {
+                        // Not pages: Keys opens the phone keyboard over the trackpad, the others a sheet.
+                        NavItem.Keys -> { tab = Tab.Trackpad; keyboardOpen = true }
+                        NavItem.Clipboard -> { clipMessage = null; clipboardOpen = true }
+                        NavItem.Settings -> settingsOpen = true
+                        else -> Tab.entries.firstOrNull { it.nav == item }?.let { tab = it }
                     }
                 }
             }
@@ -276,134 +261,43 @@ private val Tab.nav: NavItem
         Tab.Screen -> NavItem.Screen
     }
 
-/** Icons of the pages, in one slim row, for while the keyboard hides the bottom bar. */
-@Composable
-private fun PageStrip(items: List<NavItem>, current: NavItem, onPick: (NavItem) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        items.forEach { item ->
-            IconToggleButton(checked = item == current, onCheckedChange = { onPick(item) }) {
-                Icon(item.icon, item.label)
-            }
-        }
-    }
-}
-
 /**
- * ‹  [PC] SNOWBOT2 · [app icon] Window title        [keyboard]
- *    ❚❚ Song - Artist        (or "Encrypted · 3 ms" when nothing is playing)
+ * The bottom bar. Every item keeps its width (64 dp or more), so labels never wrap: with more items
+ * than fit, swipe it sideways.
  */
 @Composable
-private fun TopBar(
-    pcName: String,
-    latencyMs: Long?,
-    status: PcStatus,
-    onBack: () -> Unit,
-    onNowPlaying: () -> Unit,
-    barPlayer: com.padlink.app.net.MediaPlayer?,
-    onPlayPause: (com.padlink.app.net.MediaPlayer?) -> Unit,
-    keyboardOpen: Boolean?,
-    onKeyboard: (Boolean) -> Unit,
-    onClipboard: () -> Unit,
-    onSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun BottomBar(items: List<NavItem>, current: NavItem, onPick: (NavItem) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surfaceVariant,
-    ) {
-        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(PadIcons.ChevronLeft, "Disconnect") }
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(PadIcons.Monitor, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        pcName,
-                        Modifier.widthIn(max = 120.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    status.activeWindow?.let { WindowLabel(it, (barPlayer?.info ?: status.nowPlaying)?.title) }
-                }
-                // What's playing (the Media tab's player): tap to open Media; the button really plays / pauses.
-                val np = barPlayer?.info ?: status.nowPlaying
-                if (np != null) {
-                    val art = barPlayer?.art?.let { status.art[it] }
-                    val cover = remember(art) { art?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onNowPlaying).padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+    Surface(color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.navigationBarsPadding()) {
+            val itemWidth = maxOf(maxWidth / items.size.coerceAtLeast(1), 64.dp)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 10.dp)) {
+                items.forEach { item ->
+                    val selected = item == current
+                    Column(
+                        Modifier.width(itemWidth).clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onPick(item) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        if (cover != null) {
-                            Image(cover, null, Modifier.size(20.dp).clip(RoundedCornerShape(4.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                        } else {
-                            Icon(PadIcons.MusicNote, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            listOf(np.title, np.artist).filter { it.isNotBlank() }.joinToString(" · "),
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Surface(
-                            onClick = { onPlayPause(barPlayer) },
-                            shape = androidx.compose.foundation.shape.CircleShape,
-                            color = colors.primary.copy(alpha = 0.18f),
-                            modifier = Modifier.padding(start = 6.dp).size(28.dp),
+                        Box(
+                            Modifier.clip(RoundedCornerShape(16.dp)).background(if (selected) colors.secondaryContainer else Color.Transparent)
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(if (np.playing) PadIcons.Pause else PadIcons.Play, if (np.playing) "Pause" else "Play", Modifier.size(18.dp), tint = colors.primary)
-                            }
+                            Icon(item.icon, null, Modifier.size(24.dp), tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
                         }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            item.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                        )
                     }
-                } else {
-                    Text(
-                        "Encrypted" + (latencyMs?.let { " · $it ms" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
                 }
-            }
-            IconButton(onClick = onClipboard) { Icon(PadIcons.Clipboard, "Clipboard") }
-            IconButton(onClick = onSettings) { Icon(PadIcons.Settings, "Settings") }
-            if (keyboardOpen != null) {
-                IconToggleButton(checked = keyboardOpen, onCheckedChange = onKeyboard) {
-                    Icon(PadIcons.Keyboard, if (keyboardOpen) "Hide keyboard" else "Show keyboard")
-                }
-            } else {
-                Spacer(Modifier.width(12.dp))
             }
         }
     }
-}
-
-@Composable
-private fun WindowLabel(window: ActiveWindow, playingTitle: String? = null) {
-    Text(" · ", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val icon = remember(window.iconPng) {
-        window.iconPng?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
-    }
-    if (icon != null) {
-        Image(icon, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(4.dp))
-    }
-    // The window playing what the line below shows: its icon is enough, not the same title twice.
-    if (icon != null && !playingTitle.isNullOrBlank() && window.title.contains(playingTitle.take(24), ignoreCase = true)) return
-    Text(
-        window.title,
-        style = MaterialTheme.typography.titleSmall,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }
 
 /** Full-height trackpad with a scroll strip on the right, and Left / Middle / Right buttons. */

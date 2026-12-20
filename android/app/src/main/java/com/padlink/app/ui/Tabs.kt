@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
-/** The items of the bottom bar, in their default order. Keys isn't a page: it opens the keyboard. */
+/** The items of the bottom bar, in their default order. Keys, Clipboard and Settings aren't pages: they open the keyboard or a sheet. */
 enum class NavItem(val id: String, val label: String, val icon: ImageVector) {
     Mouse("mouse", "Mouse", PadIcons.Mouse),
     Keys("keys", "Keys", PadIcons.Keyboard),
@@ -29,6 +29,8 @@ enum class NavItem(val id: String, val label: String, val icon: ImageVector) {
     Screen("screen", "Screen", PadIcons.Monitor),
     Apps("apps", "Apps", PadIcons.Apps),
     Power("power", "Power", PadIcons.Power),
+    Clipboard("clipboard", "Clipboard", PadIcons.Clipboard),
+    Settings("settings", "Settings", PadIcons.Settings),
 }
 
 /** Which bottom-bar items show, and in what order (Settings → Bottom bar). */
@@ -45,20 +47,22 @@ data class TabLayout(
         return copy(order = order.toMutableList().apply { add(j, removeAt(i)) })
     }
 
-    /** Mouse always stays: it's the home page (Back returns to it, the keyboard opens over it). */
+    /** Mouse always stays (it's the home page: Back returns to it, the keyboard opens over it), and so does Settings (the way back to this). */
     fun setShown(item: NavItem, show: Boolean): TabLayout =
-        if (item == NavItem.Mouse) this else copy(hidden = if (show) hidden - item else hidden + item)
+        if (item in ALWAYS) this else copy(hidden = if (show) hidden - item else hidden + item)
 
     fun orderString(): String = order.joinToString(",") { it.id }
     fun hiddenString(): String = hidden.joinToString(",") { it.id }
 
     companion object {
+        val ALWAYS = setOf(NavItem.Mouse, NavItem.Settings)
+
         /** Reads the saved strings; unknown ids are dropped and new items go at the end. */
         fun parse(order: String?, hidden: String?): TabLayout {
             val byId = NavItem.entries.associateBy { it.id }
             val saved = order.orEmpty().split(',').mapNotNull { byId[it.trim()] }.distinct()
             val full = saved + NavItem.entries.filter { it !in saved }
-            val off = hidden.orEmpty().split(',').mapNotNull { byId[it.trim()] }.toSet() - NavItem.Mouse
+            val off = hidden.orEmpty().split(',').mapNotNull { byId[it.trim()] }.toSet() - ALWAYS
             return TabLayout(full, off)
         }
     }
@@ -85,7 +89,7 @@ fun TabLayoutSection(layout: TabLayout, onChange: (TabLayout) -> Unit) {
                 IconButton(onClick = { onChange(layout.move(item, 1)) }, enabled = i < layout.order.lastIndex) {
                     Icon(PadIcons.ExpandMore, "Move ${item.label} down")
                 }
-                if (item == NavItem.Mouse) {
+                if (item in TabLayout.ALWAYS) {
                     Text("Always", Modifier.width(52.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Switch(checked = item !in layout.hidden, onCheckedChange = { onChange(layout.setShown(item, it)) })
