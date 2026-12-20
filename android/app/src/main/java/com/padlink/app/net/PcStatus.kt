@@ -18,6 +18,8 @@ data class PcStatus(
     val appIcons: Map<String, ByteArray> = emptyMap(),
     /** The PC's speakers and microphones (null until the PC says). */
     val audioDevices: AudioDevices? = null,
+    /** Every player on the PC (null if the PC is older than 1.4 and doesn't say). */
+    val players: List<MediaPlayer>? = null,
 )
 
 data class PcWindow(
@@ -58,6 +60,27 @@ data class NowPlaying(
         else -> positionMs + (nowMs - receivedAt)
     }
 }
+
+/** One app playing (or paused) on the PC; [current] = the one Windows' media keys reach. */
+data class MediaPlayer(
+    val id: String,
+    val info: NowPlaying,
+    val current: Boolean = false,
+    val canPrevious: Boolean = true,
+    val canNext: Boolean = true,
+    val canSeek: Boolean = false,
+)
+
+/**
+ * Which player the Media tab shows: the one the user picked while it's there; otherwise one
+ * that's playing (Windows' current first), else Windows' current, else the first.
+ */
+fun pickPlayer(players: List<MediaPlayer>, chosenId: String?): MediaPlayer? =
+    players.firstOrNull { it.id == chosenId }
+        ?: players.firstOrNull { it.current && it.info.playing }
+        ?: players.firstOrNull { it.info.playing }
+        ?: players.firstOrNull { it.current }
+        ?: players.firstOrNull()
 
 /** A PC speaker / headphones or microphone; [isDefault] = what Windows uses now. */
 data class AudioDevice(val id: String, val name: String, val isDefault: Boolean)
@@ -107,6 +130,29 @@ internal fun PcStatus.apply(message: JSONObject, nowMs: Long = 0L): PcStatus? = 
         if (key.isEmpty() || png == null || appIcons.size >= 200) this else copy(appIcons = appIcons + (key to png))
     }
     "audio_devices" -> copy(audioDevices = AudioDevices(devices(message, "outputs"), devices(message, "inputs")))
+    "media_players" -> copy(players = message.optJSONArray("players")?.let { items ->
+        (0 until minOf(items.length(), 10)).mapNotNull { i ->
+            val p = items.optJSONObject(i) ?: return@mapNotNull null
+            val id = p.optString("id").take(400)
+            MediaPlayer(
+                id = id,
+                info = NowPlaying(
+                    title = p.optString("title").take(200),
+                    artist = p.optString("artist").take(200),
+                    app = p.optString("app").take(60),
+                    playing = p.optBoolean("playing"),
+                    album = p.optString("album").take(200),
+                    positionMs = p.optLong("positionMs", -1),
+                    durationMs = p.optLong("durationMs", -1),
+                    receivedAt = nowMs,
+                ),
+                current = p.optBoolean("current"),
+                canPrevious = p.optBoolean("canPrevious", true),
+                canNext = p.optBoolean("canNext", true),
+                canSeek = p.optBoolean("canSeek"),
+            ).takeIf { p.has("id") }
+        }
+    } ?: emptyList())
     "power_refused" -> copy(notice = "Power controls are turned off on the PC. Turn them on from PadLink's tray icon menu.")
     else -> null
 }

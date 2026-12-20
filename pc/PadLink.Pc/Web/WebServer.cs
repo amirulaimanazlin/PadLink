@@ -60,11 +60,15 @@ internal sealed class WebServer : IDisposable
             _listener = null;
             Error?.Invoke($"The web version can't start on port {Protocol.WebPort}: {ex.Message}");
             Log.Write($"Web server failed to start: {ex.Message}");
-            return;
+            // A development copy next to an installed PadLink: the plain HTTP listener still works.
+            if (!DevLoopbackHttp) return;
         }
         _cts = new CancellationTokenSource();
-        _ = AcceptLoopAsync(_listener, tls: true, _cts.Token);
-        Log.Write($"Web server listening on HTTPS {Protocol.WebPort}");
+        if (_listener is not null)
+        {
+            _ = AcceptLoopAsync(_listener, tls: true, _cts.Token);
+            Log.Write($"Web server listening on HTTPS {Protocol.WebPort}");
+        }
 
         if (DevLoopbackHttp)
         {

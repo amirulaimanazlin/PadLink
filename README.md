@@ -39,6 +39,8 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
       "Start with Windows" and "Allow power controls from phones".
 - [x] **Phone as mic / speaker:** talk in Discord (or any app) through the phone's microphone, and
       hear the PC's sound on the phone, also with the screen off. See [Phone as mic and speaker](#phone-as-mic-and-speaker).
+- [x] **Every player:** the Media tab lists everything playing on the PC (Spotify, a browser tab,
+      a video player…), each with its own play / pause; tap one to control it with the big buttons.
 - [x] **Lyrics and sound devices:** the Media tab shows the lyrics of what the PC is playing (timed
       lines follow the song), and switches the PC's speakers / headphones and microphone.
 - [x] **Web version:** any phone (iPhone too) can use PadLink from its browser, with no app to

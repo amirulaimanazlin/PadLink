@@ -30,7 +30,9 @@ internal sealed class MediaHandler : IDisposable
     private object? _nowPlaying;
     private object? _window;
     private object? _devices;
-    private string _volumeKey = "", _nowPlayingKey = "", _windowKey = "", _devicesKey = "";
+    private object? _players;
+    private Dictionary<string, GlobalSystemMediaTransportControlsSession> _playerSessions = new();
+    private string _volumeKey = "", _nowPlayingKey = "", _windowKey = "", _devicesKey = "", _playersKey = "";
     private int _ticking, _tick;
 
     public MediaHandler(ControlServer server)
@@ -63,6 +65,12 @@ internal sealed class MediaHandler : IDisposable
                     _ = TickAsync();
                 }
                 break;
+            case "media_control":
+                _ = ControlPlayerAsync(message.Clone(), seek: false);
+                break;
+            case "media_seek":
+                _ = ControlPlayerAsync(message.Clone(), seek: true);
+                break;
             case "audio_device_set":
                 if (message.TryGetProperty("id", out var idElement) && idElement.GetString() is { Length: > 0 and < 400 } id)
                 {
@@ -79,14 +87,14 @@ internal sealed class MediaHandler : IDisposable
         object? volume, nowPlaying, window, devices;
         lock (_lock) (volume, nowPlaying, window, devices) = (_volume, _nowPlaying, _window, _devices);
         _ = SendAsync(phone, volume ?? VolumeMessage());
-        // The cached "now playing" has an old position: send a fresh one at the next tick instead.
-        lock (_lock) _nowPlayingKey = "";
+        // The cached "now playing" and players have old positions: send fresh ones at the next tick.
+        lock (_lock) { _nowPlayingKey = ""; _playersKey = ""; }
         if (window is not null) _ = SendAsync(phone, window);
         _ = SendAsync(phone, devices ?? DevicesMessage());
         _ = TickAsync();
     }
 
-    private async Task TickAsync()
+    private async Task TickAsync(bool force = false)
     {
         if (_server.Connected.Count == 0) return;
         if (Interlocked.Exchange(ref _ticking, 1) == 1) return;
@@ -99,10 +107,12 @@ internal sealed class MediaHandler : IDisposable
             Publish(new { type = "active_window", title, app, icon }, ref _window, ref _windowKey);
 
             // "Now playing" is slower to read; every other tick is plenty.
-            if (_tick % 2 == 0)
+            if (_tick % 2 == 0 || force)
             {
                 var (message, key) = await NowPlayingMessageAsync();
                 Publish(message, ref _nowPlaying, ref _nowPlayingKey, key);
+                var (players, playersKey) = await PlayersMessageAsync();
+                Publish(players, ref _players, ref _playersKey, playersKey);
             }
             // Speakers / microphones plugged in or switched: every 2 s.
             if (_tick % 5 == 0) Publish(DevicesMessage(), ref _devices, ref _devicesKey);
@@ -207,6 +217,105 @@ internal sealed class MediaHandler : IDisposable
         var duration = t.EndTime - t.StartTime;
         position = TimeSpan.FromTicks(Math.Clamp(position.Ticks, 0, duration.Ticks));
         return ((long)position.TotalMilliseconds, (long)duration.TotalMilliseconds);
+    }
+
+
+    // ------------------------------------------------------------ every player, controlled one by one
+
+    /// <summary>
+    /// Every app with a media session (Spotify, a browser tab, a video player…), so the phone can
+    /// show them all and control the one the user picks: media keys only reach the one Windows
+    /// thinks is current. Ids are the app's id, plus "#n" for a second session of the same app.
+    /// </summary>
+    private async Task<(object Message, string Key)> PlayersMessageAsync()
+    {
+        _sessions ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        var current = _sessions.GetCurrentSession();
+        var players = new List<object>();
+        var byId = new Dictionary<string, GlobalSystemMediaTransportControlsSession>();
+        var seen = new Dictionary<string, int>();
+        var key = new System.Text.StringBuilder();
+        foreach (var session in _sessions.GetSessions())
+        {
+            if (players.Count >= 10) break;
+            try
+            {
+                var aumid = session.SourceAppUserModelId ?? "";
+                int n = seen.GetValueOrDefault(aumid);
+                seen[aumid] = n + 1;
+                var id = n == 0 ? aumid : $"{aumid}#{n}";
+                var props = await session.TryGetMediaPropertiesAsync();
+                var info = session.GetPlaybackInfo();
+                bool playing = info?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                var (positionMs, durationMs) = Timeline(session, playing);
+                bool isCurrent = current is not null && n == 0 && current.SourceAppUserModelId == aumid;
+                var p = new
+                {
+                    id,
+                    app = FriendlyAppName(aumid),
+                    title = props?.Title ?? "",
+                    artist = props?.Artist ?? "",
+                    album = props?.AlbumTitle ?? "",
+                    playing,
+                    current = isCurrent,
+                    canPrevious = info?.Controls?.IsPreviousEnabled ?? true,
+                    canNext = info?.Controls?.IsNextEnabled ?? true,
+                    canSeek = info?.Controls?.IsPlaybackPositionEnabled ?? false,
+                    positionMs,
+                    durationMs,
+                };
+                players.Add(p);
+                byId[id] = session;
+                long anchor = positionMs < 0 ? -1
+                    : playing ? (Environment.TickCount64 - positionMs) / 1500 : positionMs / 1500;
+                key.Append($"{id}|{p.title}|{p.artist}|{playing}|{isCurrent}|{p.canPrevious}|{p.canNext}|{durationMs}|{anchor};");
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // This session vanished mid-read; leave it out.
+            }
+        }
+        lock (_lock) _playerSessions = byId;
+        return (new { type = "media_players", players }, key.ToString());
+    }
+
+    /// <summary>Phone → PC <c>media_control {player, action}</c> / <c>media_seek {player, positionMs}</c>.</summary>
+    private async Task ControlPlayerAsync(JsonElement message, bool seek)
+    {
+        if (!message.TryGetProperty("player", out var p) || p.GetString() is not { Length: < 400 } id) return;
+        GlobalSystemMediaTransportControlsSession? session;
+        lock (_lock) session = _playerSessions.GetValueOrDefault(id);
+        if (session is null) return;
+        try
+        {
+            if (seek)
+            {
+                if (!message.TryGetProperty("positionMs", out var pos) || !pos.TryGetInt64(out long ms) || ms < 0) return;
+                if (NativeInput.DryRun) { Log.Write($"[dry-run] media_seek {id} {ms}"); return; }
+                await session.TryChangePlaybackPositionAsync(TimeSpan.FromMilliseconds(ms).Ticks);
+            }
+            else
+            {
+                var action = message.TryGetProperty("action", out var a) ? a.GetString() : null;
+                if (NativeInput.DryRun) { Log.Write($"[dry-run] media_control {id} {action}"); return; }
+                _ = action switch
+                {
+                    "playpause" => await session.TryTogglePlayPauseAsync(),
+                    "play" => await session.TryPlayAsync(),
+                    "pause" => await session.TryPauseAsync(),
+                    "next" => await session.TrySkipNextAsync(),
+                    "previous" => await session.TrySkipPreviousAsync(),
+                    "stop" => await session.TryStopAsync(),
+                    _ => false,
+                };
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Write($"Media control failed: {ex.GetType().Name}: {ex.Message}");
+        }
+        await Task.Delay(150); // let the player update its state before reporting it
+        await TickAsync(force: true);
     }
 
     private static readonly Dictionary<string, string> KnownApps = new(StringComparer.OrdinalIgnoreCase)

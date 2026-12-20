@@ -31,6 +31,9 @@ sealed interface InputEvent {
     data object ClipGet : InputEvent
     /** Makes a PC speaker / microphone the default one (an id from `audio_devices`). */
     data class AudioDeviceSet(val id: String) : InputEvent
+    /** Controls one player on the PC (not just the one Windows thinks is current). */
+    data class MediaControl(val player: String, val action: MediaAction) : InputEvent
+    data class MediaSeek(val player: String, val positionMs: Long) : InputEvent
 }
 
 enum class PowerAction(val wire: String, val label: String, val needsConfirm: Boolean) {
@@ -78,6 +81,8 @@ internal fun InputEvent.toJson(): JSONObject = when (this) {
         .put("index", index).put("count", count).put("data", data).put("paste", paste)
     InputEvent.ClipGet -> JSONObject().put("type", "clip_get")
     is InputEvent.AudioDeviceSet -> JSONObject().put("type", "audio_device_set").put("id", id)
+    is InputEvent.MediaControl -> JSONObject().put("type", "media_control").put("player", player).put("action", action.wire)
+    is InputEvent.MediaSeek -> JSONObject().put("type", "media_seek").put("player", player).put("positionMs", positionMs)
 }
 
 /**

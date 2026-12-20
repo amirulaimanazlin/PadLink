@@ -109,6 +109,8 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     var clipboardOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     var mediaSheet by remember { mutableStateOf<MediaSheet?>(null) }
+    // The player the Media tab controls, once the user has picked one (see pickPlayer).
+    var chosenPlayer by rememberSaveable { mutableStateOf<String?>(null) }
     val audio by com.padlink.app.audio.AudioLink.state.collectAsStateWithLifecycle()
     var lastFromPc by remember { mutableStateOf<Clip?>(null) }
     var clipMessage by remember { mutableStateOf<String?>(null) }
@@ -136,7 +138,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
 
     val send by rememberUpdatedState { e: InputEvent ->
         when (e) {
-            is InputEvent.Click, is InputEvent.Media -> view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            is InputEvent.Click, is InputEvent.Media, is InputEvent.MediaControl -> view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             is InputEvent.Button -> if (e.down) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             else -> Unit
         }
@@ -164,9 +166,14 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 when (tab) {
                     Tab.Trackpad -> TrackpadPanel(trackpad, keyboardOpen, { keyboardOpen = it }, { send(it) })
-                    Tab.Media -> MediaPanel(status, volumeKeys, vm::setVolumeKeysControlPc, send = { send(it) }, extras = {
-                        MediaExtras(audio.active, { mediaSheet = MediaSheet.Lyrics }, { mediaSheet = MediaSheet.Devices }, { mediaSheet = MediaSheet.MicSpeaker })
-                    })
+                    Tab.Media -> MediaPanel(
+                        status, chosenPlayer, { chosenPlayer = it }, volumeKeys, vm::setVolumeKeysControlPc,
+                        audioOn = audio.active,
+                        onLyrics = { mediaSheet = MediaSheet.Lyrics },
+                        onDevices = { mediaSheet = MediaSheet.Devices },
+                        onMicSpeaker = { mediaSheet = MediaSheet.MicSpeaker },
+                        send = { send(it) },
+                    )
                     Tab.Slides -> SlidesPanel { send(it) }
                     Tab.Apps -> AppsPanel(status) { send(it) }
                     Tab.Power -> PowerPanel(state.pc.name, status, { send(it) }, vm.connection::dismissNotice)
@@ -175,7 +182,9 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             }
 
             when (mediaSheet) {
-                MediaSheet.Lyrics -> LyricsSheet(status.nowPlaying) { mediaSheet = null }
+                MediaSheet.Lyrics -> LyricsSheet(
+                    status.players?.let { com.padlink.app.net.pickPlayer(it, chosenPlayer)?.info } ?: status.nowPlaying,
+                ) { mediaSheet = null }
                 MediaSheet.Devices -> DevicesSheet(status.audioDevices, { send(it) }) { mediaSheet = null }
                 MediaSheet.MicSpeaker -> MicSpeakerSheet(audio, { mic, speaker -> vm.setAudio(state.pc, mic, speaker) }) { mediaSheet = null }
                 null -> Unit

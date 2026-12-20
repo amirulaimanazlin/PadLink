@@ -61,19 +61,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-/** The Media tab's extra buttons, under "now playing". */
-@Composable
-fun MediaExtras(audioOn: Boolean, onLyrics: () -> Unit, onDevices: () -> Unit, onMicSpeaker: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val pad = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-        FilledTonalButton(onClick = onLyrics, Modifier.weight(1f), contentPadding = pad) { Text("Lyrics", maxLines = 1) }
-        FilledTonalButton(onClick = onDevices, Modifier.weight(1f), contentPadding = pad) { Text("PC sound", maxLines = 1) }
-        FilledTonalButton(onClick = onMicSpeaker, Modifier.weight(1.2f), contentPadding = pad) {
-            Text(if (audioOn) "Mic / speaker ●" else "Mic / speaker", maxLines = 1)
-        }
-    }
-}
-
 // ---------------------------------------------------------------- lyrics
 
 private sealed interface LyricsState {

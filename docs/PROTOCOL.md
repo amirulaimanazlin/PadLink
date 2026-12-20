@@ -311,3 +311,23 @@ JSON on this connection:
   beyond that piles up. A gap over 500 ms is taken as the PC being silent, not a stall.
 - One audio connection at a time: a new one replaces the old. On the phone a foreground service
   (types microphone / mediaPlayback, with a notification) keeps it going with the screen off.
+
+## Every player (1.4)
+
+Windows' media keys reach only the player it thinks is current, so with two playing (Spotify and a
+browser tab, say) the phone couldn't choose. The PC also sends, when anything changes:
+
+PC → phone `{type:"media_players", players:[{id, app, title, artist, album, playing, current,
+canPrevious, canNext, canSeek, positionMs, durationMs}]}`: every app with a media session (at most 10).
+`id` is the app's id, plus `#n` for a second session of the same app; `current` marks the one the
+media keys reach. Positions work as in `now_playing`.
+
+Phone → PC:
+
+- `{type:"media_control", player, action}` with `action` one of `playpause`, `play`, `pause`,
+  `next`, `previous`, `stop`: sent straight to that player (unknown ids are ignored).
+- `{type:"media_seek", player, positionMs}`: jumps within the track, if the player allows it (`canSeek`).
+
+`now_playing` and the `media` keys still work as before, for the web version and older phones. The
+phone shows the player the user picked while it's there; otherwise one that's playing (the current
+one first), else the current one.
