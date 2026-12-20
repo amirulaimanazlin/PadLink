@@ -12,7 +12,7 @@ internal sealed record AudioDevice(string Id, string Name, bool IsDefault);
 /// </summary>
 internal static class AudioDevices
 {
-    public static List<AudioDevice> List(DataFlow flow) => CoreAudioThread.Run(() => ListHere(flow));
+    public static List<AudioDevice> List(DataFlow flow) => CoreAudioThread.Run(() => ListHere(flow), $"listing {flow} devices");
 
     private static List<AudioDevice> ListHere(DataFlow flow)
     {
