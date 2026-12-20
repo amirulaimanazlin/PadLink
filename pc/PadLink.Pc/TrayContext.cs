@@ -253,11 +253,26 @@ internal sealed class TrayContext : ApplicationContext
         try
         {
             var who = phoneName is null ? "To use your phone as this PC's microphone (in Discord and other apps)" : $"“{phoneName}” wants to be this PC's microphone. For that";
+            // An ordinary message box, owned by an invisible always-on-top window so it comes to
+            // the front. (MessageBoxOptions.DefaultDesktopOnly could open out of sight and froze
+            // the tray thread while it was up, so phones lost the connection.)
+            using var owner = new Form
+            {
+                TopMost = true,
+                ShowInTaskbar = false,
+                FormBorderStyle = FormBorderStyle.None,
+                StartPosition = FormStartPosition.CenterScreen,
+                Size = new Size(1, 1),
+                Opacity = 0,
+            };
+            owner.Show();
+            owner.Activate();
             var answer = MessageBox.Show(
+                owner,
                 $"{who}, PadLink needs VB-CABLE, a free virtual audio driver by VB-Audio.\n\n" +
                 "Download it from vb-audio.com and install it now? Windows will ask for permission.",
                 "PadLink: phone as microphone", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button1, MessageBoxOptions.DefaultDesktopOnly);
+                MessageBoxDefaultButton.Button1);
             if (answer != DialogResult.Yes)
             {
                 _cableDeclined = true;
