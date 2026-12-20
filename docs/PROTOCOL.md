@@ -386,7 +386,7 @@ PC → phone `ring {}`: the phone rings at alarm volume for up to 30 s, even on 
 
 ## When the phone leaves (1.6)
 
-Phone → PC `away_action {action: "none" | "lock" | "sleep" | "shutdown"}`, sent on every connection. If the connection drops without a `bye` and the phone hasn't come back within 30 s, the PC locks, or shows a 30 s countdown that can be cancelled and then sleeps or shuts down (locks instead if power controls are off). Drops while the PC itself sleeps or wakes don't count.
+Phone → PC `away_action {action: "none" | "lock" | "sleep" | "shutdown"}`, sent on every connection. If the connection drops without a `bye`, the PC pings the phone's address every 4 s for 30 s. If the phone answers, it is still on the Wi-Fi and nothing happens; nor if it reconnects, or the PC itself has lost its network. Otherwise the PC locks, or shows a 30 s countdown that can be cancelled and then sleeps or shuts down (locks instead if power controls are off). Drops while the PC itself sleeps or wakes don't count.
 
 ## Screen snapshots (1.6)
 

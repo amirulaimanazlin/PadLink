@@ -55,6 +55,8 @@ internal sealed class ConnectedPhone
     }
 
     public string Id { get; }
+    /// <summary>"address:port" the phone connected from.</summary>
+    public string Remote => _transport.Remote;
     public string Name { get; }
     /// <summary>Connected through the web version rather than the Android app.</summary>
     public bool IsBrowser { get; }

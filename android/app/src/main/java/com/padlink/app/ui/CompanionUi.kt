@@ -110,7 +110,7 @@ fun CompanionSection(settings: CompanionSettings, onChange: (CompanionSettings) 
           }
         }
         Text(
-            "After 30 s without your phone. Sleep and Shut down first show a 30 s countdown on the PC that you can cancel, and need \"Allow power controls\" on (otherwise the PC locks). Disconnecting in PadLink doesn't count as leaving.",
+            "Only when your phone leaves the Wi-Fi for 30 s. Tapping Disconnect, or the connection dropping while your phone is still on the Wi-Fi, doesn't count. Sleep and Shut down first show a 30 s countdown on the PC that you can cancel, and need \"Allow power controls\" on (otherwise the PC locks).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

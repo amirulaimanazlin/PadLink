@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Net;
+using System.Net.NetworkInformation;
 using Microsoft.Win32;
 using PadLink.Pc.Net;
 
@@ -68,14 +70,64 @@ internal sealed class AwayAction
             _pending?.Cancel();
             _pending = cts = new CancellationTokenSource();
         }
-        Log.Write($"Lost '{phone.Name}'; will {action} in {Grace.TotalSeconds:0} s unless it comes back");
+        Log.Write($"Lost '{phone.Name}'; will {action} in {Grace.TotalSeconds:0} s unless it comes back or still answers on the network");
         _ = Task.Run(async () =>
         {
-            try { await Task.Delay(Grace, cts.Token); }
+            try
+            {
+                if (await StillHereAsync(phone, cts.Token)) return;
+            }
             catch (OperationCanceledException) { return; }
             if (_server.Connected.Any(p => p.Id == phone.Id)) return;
             Act(phone.Name, action, cts.Token);
         });
+    }
+
+    /// <summary>
+    /// Waits out <see cref="Grace"/>, pinging the phone every few seconds. Leaving means the phone left the
+    /// Wi-Fi: if it still answers, only the connection dropped (Android stopped PadLink, a hiccup), so
+    /// nothing happens. Nor if this PC itself is off the network.
+    /// </summary>
+    private async Task<bool> StillHereAsync(ConnectedPhone phone, CancellationToken ct)
+    {
+        IPAddress? address = IPEndPoint.TryParse(phone.Remote, out var ep) ? ep.Address : null;
+        var until = DateTime.UtcNow + Grace;
+        using var ping = new Ping();
+        while (DateTime.UtcNow < until)
+        {
+            if (address is not null)
+            {
+                try
+                {
+                    var reply = await ping.SendPingAsync(address, 1500);
+                    if (reply.Status == IPStatus.Success)
+                    {
+                        Cancel($"'{phone.Name}' still answers on the network: only the connection dropped");
+                        return true;
+                    }
+                }
+                catch (PingException) { }
+            }
+            await Task.Delay(TimeSpan.FromSeconds(4), ct);
+        }
+        if (!OnNetwork())
+        {
+            Cancel("this PC is off the network itself");
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>This PC still has a working network connection with a gateway.</summary>
+    private static bool OnNetwork()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces().Any(n =>
+                n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
+                n.GetIPProperties().GatewayAddresses.Any(g => !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any)));
+        }
+        catch (NetworkInformationException) { return true; }
     }
 
     private void Cancel(string why)
