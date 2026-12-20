@@ -91,6 +91,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             scrollSpeed = settings.getFloat(KEY_SCROLL_SPEED, 1f),
             naturalScroll = settings.getBoolean(KEY_NATURAL_SCROLL, true),
             leftHanded = settings.getBoolean(KEY_LEFT_HANDED, false),
+            dragToSeek = settings.getBoolean(KEY_DRAG_TO_SEEK, true),
         )
     )
     /** Pointer speed, scrolling and left-handed layout (step 10). */
@@ -107,12 +108,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .putFloat(KEY_SCROLL_SPEED, v.scrollSpeed)
             .putBoolean(KEY_NATURAL_SCROLL, v.naturalScroll)
             .putBoolean(KEY_LEFT_HANDED, v.leftHanded)
+            .putBoolean(KEY_DRAG_TO_SEEK, v.dragToSeek)
             .apply()
     }
 
     fun setVolumeKeysControlPc(on: Boolean) {
         _volumeKeysControlPc.value = on
         settings.edit().putBoolean(KEY_VOLUME_KEYS, on).apply()
+    }
+
+    private val _tabs = MutableStateFlow(com.padlink.app.ui.TabLayout.parse(settings.getString(KEY_TAB_ORDER, null), settings.getString(KEY_TAB_HIDDEN, null)))
+    /** Which bottom-bar items show, and their order. */
+    val tabs: StateFlow<com.padlink.app.ui.TabLayout> = _tabs.asStateFlow()
+
+    fun setTabs(value: com.padlink.app.ui.TabLayout) {
+        _tabs.value = value
+        settings.edit().putString(KEY_TAB_ORDER, value.orderString()).putString(KEY_TAB_HIDDEN, value.hiddenString()).apply()
+    }
+
+    private val _discordChannels = MutableStateFlow(settings.getString(KEY_DISCORD_CHANNELS, "")!!.split("\n").filter { it.isNotBlank() })
+    /** Voice channels joined from the Discord tab, newest first (up to 6). */
+    val discordChannels: StateFlow<List<String>> = _discordChannels.asStateFlow()
+
+    fun rememberDiscordChannel(name: String) {
+        val list = (listOf(name) + _discordChannels.value.filter { !it.equals(name, ignoreCase = true) }).take(6)
+        _discordChannels.value = list
+        settings.edit().putString(KEY_DISCORD_CHANNELS, list.joinToString("\n")).apply()
+    }
+
+    fun forgetDiscordChannel(name: String) {
+        val list = _discordChannels.value - name
+        _discordChannels.value = list
+        settings.edit().putString(KEY_DISCORD_CHANNELS, list.joinToString("\n")).apply()
     }
 
     /** The connected screen's tab, remembered across reconnects. */
@@ -176,6 +203,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_SCROLL_SPEED = "scroll_speed"
         const val KEY_NATURAL_SCROLL = "natural_scroll"
         const val KEY_LEFT_HANDED = "left_handed"
+        const val KEY_TAB_ORDER = "tab_order"
+        const val KEY_TAB_HIDDEN = "tab_hidden"
+        const val KEY_DRAG_TO_SEEK = "drag_to_seek"
+        const val KEY_DISCORD_CHANNELS = "discord_channels"
     }
 }
 
@@ -185,6 +216,8 @@ data class TrackpadSettings(
     val scrollSpeed: Float = 1f,
     val naturalScroll: Boolean = true,
     val leftHanded: Boolean = false,
+    /** Media: the track position moves only when its handle is dragged, never on a tap. */
+    val dragToSeek: Boolean = true,
 ) {
     companion object {
         const val MIN_SPEED = 0.4f

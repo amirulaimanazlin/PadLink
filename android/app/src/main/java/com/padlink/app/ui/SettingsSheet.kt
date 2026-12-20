@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
@@ -33,6 +34,8 @@ fun SettingsSheet(
     onTrackpad: (TrackpadSettings) -> Unit,
     volumeKeys: Boolean,
     onVolumeKeys: (Boolean) -> Unit,
+    tabs: TabLayout,
+    onTabs: (TabLayout) -> Unit,
     updates: @Composable () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -56,14 +59,22 @@ fun SettingsSheet(
                 trackpad.leftHanded,
             ) { onTrackpad(trackpad.copy(leftHanded = it)) }
             SwitchRow(
+                "Drag to seek",
+                "On the Media tab, the track only moves when you drag its handle, so a stray tap can't skip ahead.",
+                trackpad.dragToSeek,
+            ) { onTrackpad(trackpad.copy(dragToSeek = it)) }
+            SwitchRow(
                 "Volume buttons control the PC",
                 "On the Slides tab they always change slides.",
                 volumeKeys,
                 onVolumeKeys,
             )
-            TextButton(onClick = { onTrackpad(TrackpadSettings(leftHanded = trackpad.leftHanded)) }) {
+            TextButton(onClick = { onTrackpad(TrackpadSettings(leftHanded = trackpad.leftHanded, dragToSeek = trackpad.dragToSeek)) }) {
                 Text("Reset speeds and scrolling")
             }
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            TabLayoutSection(tabs, onTabs)
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
             updates()
             Text(
                 "\"Start with Windows\", \"Allow power controls\" and the PC's own \"Check for updates\" are in PadLink's tray icon menu on the PC.",

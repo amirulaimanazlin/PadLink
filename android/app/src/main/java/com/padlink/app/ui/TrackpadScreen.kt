@@ -77,6 +77,7 @@ private enum class MediaSheet { Lyrics, Devices, MicSpeaker }
 private enum class Tab(val label: String, val icon: ImageVector) {
     Trackpad("Mouse", PadIcons.Mouse),
     Media("Media", PadIcons.MusicNote),
+    Discord("Discord", PadIcons.HeadsetMic),
     Slides("Slides", PadIcons.Slideshow),
     Apps("Apps", PadIcons.Apps),
     Power("Power", PadIcons.Power),
@@ -103,6 +104,10 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     val volumeKeys by vm.volumeKeysControlPc.collectAsStateWithLifecycle()
     val trackpad by vm.trackpad.collectAsStateWithLifecycle()
     val update by vm.updater.state.collectAsStateWithLifecycle()
+    val tabs by vm.tabs.collectAsStateWithLifecycle()
+    val discordChannels by vm.discordChannels.collectAsStateWithLifecycle()
+    // A page that was just hidden in Settings: go back to the trackpad.
+    LaunchedEffect(tabs, tab) { if (tab.nav !in tabs.shown) tab = Tab.Trackpad }
 
     // Clipboard: content from the PC goes straight onto the phone's clipboard.
     val context = LocalContext.current
@@ -166,6 +171,11 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (keyboardOpen) {
                 pcBar(true)
+                // The tabs are hidden while typing: a slim row of the same pages (closes the keyboard).
+                PageStrip(tabs.shown.filter { it != NavItem.Keys }, tab.nav) { item ->
+                    keyboardOpen = false
+                    Tab.entries.firstOrNull { it.nav == item }?.let { tab = it }
+                }
             } else {
                 UpdateBanner(update, vm::installUpdate, vm.updater::dismiss, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
                 Spacer(Modifier.height(8.dp))
@@ -179,7 +189,18 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                         audioOn = audio.active,
                         onLyrics = { mediaSheet = MediaSheet.Lyrics },
                         onDevices = { mediaSheet = MediaSheet.Devices },
+                        dragToSeek = trackpad.dragToSeek,
                         onMicSpeaker = { mediaSheet = MediaSheet.MicSpeaker },
+                        send = { send(it) },
+                    )
+                    Tab.Discord -> DiscordPanel(
+                        status, micOn = audio.active,
+                        recentChannels = discordChannels,
+                        onJoined = vm::rememberDiscordChannel,
+                        onForget = vm::forgetDiscordChannel,
+                        onDevices = { mediaSheet = MediaSheet.Devices },
+                        onMicSpeaker = { mediaSheet = MediaSheet.MicSpeaker },
+                        onDismissNotice = vm.connection::dismissNotice,
                         send = { send(it) },
                     )
                     Tab.Slides -> SlidesPanel { send(it) }
@@ -205,6 +226,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             if (settingsOpen) {
                 SettingsSheet(
                     trackpad, vm::setTrackpad, volumeKeys, vm::setVolumeKeysControlPc,
+                    tabs = tabs, onTabs = vm::setTabs,
                     updates = { UpdateSection(vm.updater.currentVersion, update, vm::checkForUpdates, vm::installUpdate) },
                     onDismiss = { settingsOpen = false },
                 )
@@ -216,24 +238,42 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             if (!keyboardOpen) {
                 pcBar(false)
                 NavigationBar {
-                    Tab.entries.forEach { t ->
+                    tabs.shown.forEach { item ->
+                        val t = Tab.entries.firstOrNull { it.nav == item }
                         NavigationBarItem(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            icon = { Icon(t.icon, contentDescription = null) },
-                            label = { Text(t.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
+                            selected = t != null && tab == t,
+                            // Keys isn't a page: it opens the phone keyboard over the trackpad.
+                            onClick = { if (t != null) tab = t else { tab = Tab.Trackpad; keyboardOpen = true } },
+                            icon = { Icon(item.icon, contentDescription = null) },
+                            label = { Text(item.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                         )
-                        if (t == Tab.Trackpad) {
-                            // Not a tab: opens the phone keyboard over the trackpad.
-                            NavigationBarItem(
-                                selected = false,
-                                onClick = { tab = Tab.Trackpad; keyboardOpen = true },
-                                icon = { Icon(PadIcons.Keyboard, contentDescription = null) },
-                                label = { Text("Keys", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+private val Tab.nav: NavItem
+    get() = when (this) {
+        Tab.Trackpad -> NavItem.Mouse
+        Tab.Media -> NavItem.Media
+        Tab.Discord -> NavItem.Discord
+        Tab.Slides -> NavItem.Slides
+        Tab.Apps -> NavItem.Apps
+        Tab.Power -> NavItem.Power
+    }
+
+/** Icons of the pages, in one slim row, for while the keyboard hides the bottom bar. */
+@Composable
+private fun PageStrip(items: List<NavItem>, current: NavItem, onPick: (NavItem) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        items.forEach { item ->
+            IconToggleButton(checked = item == current, onCheckedChange = { onPick(item) }) {
+                Icon(item.icon, item.label)
             }
         }
     }

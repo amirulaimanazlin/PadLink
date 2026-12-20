@@ -244,7 +244,9 @@ Both ways, only on request.
 
 - Phone (remembered on the phone): pointer speed and scroll speed (40–250 % of the defaults),
   natural or classic scrolling (also for the scroll strip), left-handed (scroll strip on the left,
-  Left/Right buttons swapped), volume buttons control the PC.
+  Left/Right buttons swapped), volume buttons control the PC, drag to seek (on by default: a tap on
+  the Media tab's position bar does nothing, only dragging its handle seeks), and the bottom bar
+  (order of the pages, and which show; Mouse always does).
 - PC (tray menu): **Start with Windows** writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\PadLink`
   (this user only, no admin needed); **Allow power controls from phones**.
 
@@ -318,7 +320,7 @@ Windows' media keys reach only the player it thinks is current, so with two play
 browser tab, say) the phone couldn't choose. The PC also sends, when anything changes:
 
 PC → phone `{type:"media_players", players:[{id, app, title, artist, album, playing, current,
-canPrevious, canNext, canSeek, positionMs, durationMs}]}`: every app with a media session (at most 10).
+canPrevious, canNext, canSeek, positionMs, durationMs, art}]}`: every app with a media session (at most 10).
 `id` is the app's id, plus `#n` for a second session of the same app; `current` marks the one the
 media keys reach. Positions work as in `now_playing`.
 
@@ -341,3 +343,29 @@ cable. The PC asks the person at the PC first (Yes / No). On Yes it downloads VB
 over HTTPS from `download.vb-audio.com`, checks with WinVerifyTrust that the installer's Authenticode
 signature is valid and is VB-Audio's (Vincent Burel), and runs it elevated with `-i -h`. Windows shows
 its permission prompt. The mic starts by itself at the next ping once the cable shows up.
+
+## Album covers (1.5)
+
+Each `media_players` entry has `art`: a key for its cover (a hash of app, title, artist and album;
+"" when the player gives none). The PC sends each cover once per connection, before or soon after
+the first list that names it:
+
+PC → phone `{type:"media_art", key, image}`: the cover as a JPEG, at most 320 px, base64. The PC keeps
+the last 12 covers; the phone keeps the last 12 too and draws the shown player's cover, blurred and
+dimmed, behind the Now Playing card.
+
+## Discord (1.5)
+
+Phone → PC `{type:"discord", action, channel?}`:
+
+- `mute`, `deafen`: Discord's own Ctrl+Shift+M / Ctrl+Shift+D.
+- `leave`: Ctrl+Shift+F9, which the user assigns once to Discord's "Disconnect From Voice Channel" keybind.
+- `join` with `channel` (max 80 characters): Ctrl+K (quick switcher), types `!` + the name, Enter.
+- `open`: brings Discord forward, or starts it.
+
+Discord has no public API for this, and its window exposes no accessibility tree, so the PC brings
+Discord's window forward, presses the keys, and puts back the window that was in front (hiding or
+minimising Discord again). PadLink can't tell whether you're muted. Problems come back as
+`{type:"discord_result", ok:false, message}`, shown on the phone. Mic and speakers are the PC's
+default devices (`audio_device_set`), which Discord follows while its devices are set to Default.
+

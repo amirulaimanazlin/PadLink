@@ -34,12 +34,18 @@ internal sealed class MediaHandler : IDisposable
     private Dictionary<string, GlobalSystemMediaTransportControlsSession> _playerSessions = new();
     private string _volumeKey = "", _nowPlayingKey = "", _windowKey = "", _devicesKey = "", _playersKey = "";
     private int _ticking, _tick;
+    // Album art: the last few covers (JPEG, base64; "" = none), and which each phone already has.
+    private readonly Dictionary<string, string> _art = new();
+    private readonly Queue<string> _artOrder = new();
+    private readonly Dictionary<string, HashSet<string>> _artSent = new();
+    private List<(string Key, Windows.Storage.Streams.IRandomAccessStreamReference Thumb)> _artWanted = new();
 
     public MediaHandler(ControlServer server)
     {
         _server = server;
         server.MessageReceived += OnMessage;
         server.PhoneConnected += OnPhoneConnected;
+        server.PhoneDisconnected += phone => { lock (_artSent) _artSent.Remove(phone.Id); };
         _timer = new System.Threading.Timer(_ => _ = TickAsync(), null, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(400));
     }
 
@@ -114,6 +120,7 @@ internal sealed class MediaHandler : IDisposable
                 Publish(message, ref _nowPlaying, ref _nowPlayingKey, key);
                 var (players, playersKey) = await PlayersMessageAsync();
                 Publish(players, ref _players, ref _playersKey, playersKey);
+                await SendArtAsync();
             }
             // Speakers / microphones plugged in or switched: every 2 s.
             if (_tick % 5 == 0) Publish(DevicesMessage(), ref _devices, ref _devicesKey);
@@ -236,6 +243,7 @@ internal sealed class MediaHandler : IDisposable
         var byId = new Dictionary<string, GlobalSystemMediaTransportControlsSession>();
         var seen = new Dictionary<string, int>();
         var key = new System.Text.StringBuilder();
+        var artWanted = new List<(string, Windows.Storage.Streams.IRandomAccessStreamReference)>();
         foreach (var session in _sessions.GetSessions())
         {
             if (players.Count >= 10) break;
@@ -250,6 +258,12 @@ internal sealed class MediaHandler : IDisposable
                 bool playing = info?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
                 var (positionMs, durationMs) = Timeline(session, playing);
                 bool isCurrent = current is not null && n == 0 && current.SourceAppUserModelId == aumid;
+                string art = "";
+                if (props?.Thumbnail is { } thumb)
+                {
+                    art = ArtKey(aumid, props.Title, props.Artist, props.AlbumTitle);
+                    artWanted.Add((art, thumb));
+                }
                 var p = new
                 {
                     id,
@@ -264,6 +278,7 @@ internal sealed class MediaHandler : IDisposable
                     canSeek = info?.Controls?.IsPlaybackPositionEnabled ?? false,
                     positionMs,
                     durationMs,
+                    art,
                 };
                 players.Add(p);
                 byId[id] = session;
@@ -277,7 +292,82 @@ internal sealed class MediaHandler : IDisposable
             }
         }
         lock (_lock) _playerSessions = byId;
+        lock (_lock) _artWanted = artWanted;
         return (new { type = "media_players", players }, key.ToString());
+    }
+
+    // ------------------------------------------------------------ album art
+
+    private const int ArtSize = 320, ArtCache = 12;
+
+    private static string ArtKey(string app, string? title, string? artist, string? album) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"{app}\n{title}\n{artist}\n{album}")))[..16];
+
+    /// <summary>
+    /// Sends each player's cover (<c>media_art {key, image}</c>) to every phone that doesn't have it
+    /// yet. Covers are read once per track and kept for the last few tracks.
+    /// </summary>
+    private async Task SendArtAsync()
+    {
+        List<(string Key, Windows.Storage.Streams.IRandomAccessStreamReference Thumb)> wanted;
+        lock (_lock) wanted = _artWanted;
+        foreach (var (key, thumb) in wanted)
+        {
+            string? image;
+            lock (_art) _art.TryGetValue(key, out image);
+            if (image is null)
+            {
+                image = await LoadArtAsync(thumb) ?? "";
+                lock (_art)
+                {
+                    _art[key] = image;
+                    _artOrder.Enqueue(key);
+                    while (_artOrder.Count > ArtCache) _art.Remove(_artOrder.Dequeue());
+                }
+            }
+            if (image.Length == 0) continue;
+            foreach (var phone in _server.Connected)
+            {
+                bool isNew;
+                lock (_artSent)
+                {
+                    if (!_artSent.TryGetValue(phone.Id, out var sent)) _artSent[phone.Id] = sent = new();
+                    isNew = sent.Add(key);
+                }
+                if (isNew) _ = SendAsync(phone, new { type = "media_art", key, image });
+            }
+        }
+    }
+
+    /// <summary>The cover as a small JPEG (base64), or null if the player has none or it can't be read.</summary>
+    private static async Task<string?> LoadArtAsync(Windows.Storage.Streams.IRandomAccessStreamReference thumb)
+    {
+        try
+        {
+            using var stream = await thumb.OpenReadAsync();
+            if (stream.Size == 0 || stream.Size > 8_000_000) return null;
+            using var input = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(stream);
+            using var source = System.Drawing.Image.FromStream(input);
+            double scale = Math.Min(1.0, (double)ArtSize / Math.Max(source.Width, source.Height));
+            int w = Math.Max(1, (int)(source.Width * scale)), h = Math.Max(1, (int)(source.Height * scale));
+            using var small = new System.Drawing.Bitmap(w, h);
+            using (var g = System.Drawing.Graphics.FromImage(small))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(source, 0, 0, w, h);
+            }
+            using var output = new MemoryStream();
+            var jpeg = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+            using var quality = new System.Drawing.Imaging.EncoderParameters(1);
+            quality.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 82L);
+            small.Save(output, jpeg, quality);
+            return Convert.ToBase64String(output.ToArray());
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Phone → PC <c>media_control {player, action}</c> / <c>media_seek {player, positionMs}</c>.</summary>

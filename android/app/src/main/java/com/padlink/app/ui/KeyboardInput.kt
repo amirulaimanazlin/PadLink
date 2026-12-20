@@ -119,13 +119,13 @@ fun KeyboardInput(
             .semantics { contentDescription = "Special keys" },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // One group at a time, so every key is in view without scrolling sideways.
+        // Ctrl / Alt / Shift / Win on top; the key groups sit right above the phone keyboard.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KeyGroup.entries.forEach { g ->
+            KeyMod.entries.forEach { m ->
                 FilterChip(
-                    selected = g == group,
-                    onClick = { group = g },
-                    label = { Text(g.label, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1, softWrap = false) },
+                    selected = m in modifiers.held,
+                    onClick = { modifiers.toggle(m) },
+                    label = { Text(m.label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -137,13 +137,13 @@ fun KeyboardInput(
             KeyGroup.FKeys -> KeyGrid(FunctionKeys, columns = 6, press)
             KeyGroup.Shortcuts -> KeyGrid(Shortcuts, columns = 5, press)
         }
-        // Ctrl / Alt / Shift / Win stay right above the phone keyboard.
+        // One group at a time, so every key is in view without scrolling sideways.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KeyMod.entries.forEach { m ->
+            KeyGroup.entries.forEach { g ->
                 FilterChip(
-                    selected = m in modifiers.held,
-                    onClick = { modifiers.toggle(m) },
-                    label = { Text(m.label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+                    selected = g == group,
+                    onClick = { group = g },
+                    label = { Text(g.label, Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1, softWrap = false) },
                     modifier = Modifier.weight(1f),
                 )
             }

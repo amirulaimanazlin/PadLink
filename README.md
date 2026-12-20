@@ -44,6 +44,12 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
       a video player…), each with its own play / pause; tap one to control it with the big buttons.
 - [x] **Lyrics and sound devices:** the Media tab shows the lyrics of what the PC is playing (timed
       lines follow the song), and switches the PC's speakers / headphones and microphone.
+- [x] **Discord tab (1.5):** mute, deafen, join a voice channel by name, leave the call, switch the
+      PC's mic and speakers, and open Discord. Leave needs one Discord keybind (Ctrl+Shift+F9 for
+      "Disconnect From Voice Channel").
+- [x] **Your bottom bar (1.5):** Settings → Bottom bar reorders the pages and hides the ones you
+      don't use. The album cover shows behind the player, and the position bar seeks only when dragged
+      (a Settings switch).
 - [x] **Web version:** any phone (iPhone too) can use PadLink from its browser, with no app to
       install. The PC app serves the page itself; see [Use it from a browser](#use-it-from-a-browser).
 

@@ -71,6 +71,7 @@ internal sealed class TrayContext : ApplicationContext
         _audio.CableNeeded += (phoneName, asked) => OnUi(() => OfferCable(phoneName, asked));
         _ = new Power.PowerHandler(_server, _settings);
         _ = new Apps.AppSwitcher(_server);
+        _ = new Apps.DiscordControl(_server);
         _ = new Clipboard.ClipboardHandler(_server, OnUi);
 
         // The web version: the same controls in a phone's browser, served from this PC.

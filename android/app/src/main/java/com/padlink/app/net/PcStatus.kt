@@ -16,6 +16,8 @@ data class PcStatus(
     val windows: List<PcWindow>? = null,
     /** App icons (PNG bytes) by the key `windows` refers to; sent once per app. */
     val appIcons: Map<String, ByteArray> = emptyMap(),
+    /** Album covers (JPEG bytes) by key, the last few tracks'. */
+    val art: Map<String, ByteArray> = emptyMap(),
     /** The PC's speakers and microphones (null until the PC says). */
     val audioDevices: AudioDevices? = null,
     /** Every player on the PC (null if the PC is older than 1.4 and doesn't say). */
@@ -69,6 +71,8 @@ data class MediaPlayer(
     val canPrevious: Boolean = true,
     val canNext: Boolean = true,
     val canSeek: Boolean = false,
+    /** Key of the cover the PC sends as `media_art` ("" = none). */
+    val art: String = "",
 )
 
 /**
@@ -129,6 +133,12 @@ internal fun PcStatus.apply(message: JSONObject, nowMs: Long = 0L): PcStatus? = 
         val png = decodePng(message.optString("icon"))
         if (key.isEmpty() || png == null || appIcons.size >= 200) this else copy(appIcons = appIcons + (key to png))
     }
+    "media_art" -> {
+        val key = message.optString("key").take(40)
+        val jpeg = decodePng(message.optString("image"))
+        if (key.isEmpty() || jpeg == null) this
+        else copy(art = (art - key + (key to jpeg)).entries.toList().takeLast(12).associate { it.key to it.value })
+    }
     "audio_devices" -> copy(audioDevices = AudioDevices(devices(message, "outputs"), devices(message, "inputs")))
     "media_players" -> copy(players = message.optJSONArray("players")?.let { items ->
         (0 until minOf(items.length(), 10)).mapNotNull { i ->
@@ -150,10 +160,12 @@ internal fun PcStatus.apply(message: JSONObject, nowMs: Long = 0L): PcStatus? = 
                 canPrevious = p.optBoolean("canPrevious", true),
                 canNext = p.optBoolean("canNext", true),
                 canSeek = p.optBoolean("canSeek"),
+                art = p.optString("art").take(40),
             ).takeIf { p.has("id") }
         }
     } ?: emptyList())
     "power_refused" -> copy(notice = "Power controls are turned off on the PC. Turn them on from PadLink's tray icon menu.")
+    "discord_result" -> message.optString("message").takeIf { it.isNotBlank() }?.let { copy(notice = it) }
     else -> null
 }
 

@@ -34,6 +34,8 @@ sealed interface InputEvent {
     /** Controls one player on the PC (not just the one Windows thinks is current). */
     data class MediaControl(val player: String, val action: MediaAction) : InputEvent
     data class MediaSeek(val player: String, val positionMs: Long) : InputEvent
+    /** Discord on the PC (`action`: mute, deafen, leave, join + `channel`, open). */
+    data class Discord(val action: String, val channel: String = "") : InputEvent
 }
 
 enum class PowerAction(val wire: String, val label: String, val needsConfirm: Boolean) {
@@ -83,6 +85,7 @@ internal fun InputEvent.toJson(): JSONObject = when (this) {
     is InputEvent.AudioDeviceSet -> JSONObject().put("type", "audio_device_set").put("id", id)
     is InputEvent.MediaControl -> JSONObject().put("type", "media_control").put("player", player).put("action", action.wire)
     is InputEvent.MediaSeek -> JSONObject().put("type", "media_seek").put("player", player).put("positionMs", positionMs)
+    is InputEvent.Discord -> JSONObject().put("type", "discord").put("action", action).apply { if (channel.isNotEmpty()) put("channel", channel) }
 }
 
 /**

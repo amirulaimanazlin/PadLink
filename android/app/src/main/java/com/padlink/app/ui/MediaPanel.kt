@@ -1,6 +1,21 @@
 package com.padlink.app.ui
 
+import android.graphics.BitmapFactory
 import android.os.SystemClock
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,21 +90,41 @@ fun ColumnScope.MediaPanel(
     onLyrics: () -> Unit,
     onDevices: () -> Unit,
     onMicSpeaker: () -> Unit,
+    dragToSeek: Boolean = true,
     send: (InputEvent) -> Unit,
 ) {
     val players = status.players
     val shown = players?.let { pickPlayer(it, chosenPlayer) }
+    val art = shown?.art?.let { status.art[it] }
+    val cover = remember(art) {
+        art?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
+    }
+    val page = MaterialTheme.colorScheme.surface
 
-    Column(
-        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Box(
+        Modifier.weight(1f).fillMaxWidth()
+            // Reach past the screen's side margins, so the backdrop fills the width.
+            .layout { m, c ->
+                val extra = 12.dp.roundToPx()
+                val p = m.measure(c.copy(minWidth = c.maxWidth + 2 * extra, maxWidth = c.maxWidth + 2 * extra))
+                layout(c.maxWidth, p.height) { p.place(-extra, 0) }
+            },
     ) {
+      // The cover, blurred, behind the whole page (blur needs Android 12+; older phones get it dimmed).
+      if (cover != null) {
+        Image(cover, null, Modifier.matchParentSize().blur(60.dp), contentScale = ContentScale.Crop, alpha = 0.9f)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(page.copy(alpha = 0.45f), page.copy(alpha = 0.7f), page.copy(alpha = 0.92f)))))
+      }
+      Column(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
         Spacer(Modifier.height(4.dp))
         if (players == null) {
             // A PC app older than 1.4: one player, through the media keys.
-            NowPlayingCard(status.nowPlaying, null, send)
+            NowPlayingCard(status.nowPlaying, null, send, dragToSeek = dragToSeek)
         } else {
-            NowPlayingCard(shown?.info, shown, send)
+            NowPlayingCard(shown?.info, shown, send, cover = cover, dragToSeek = dragToSeek)
             val others = players.filter { it.id != shown?.id }
             if (others.isNotEmpty()) {
                 Text(
@@ -111,104 +146,150 @@ fun ColumnScope.MediaPanel(
         VolumeCard(status, volumeKeysControlPc, setVolumeKeysControlPc, send)
         Spacer(Modifier.height(4.dp))
     }
+    }
 }
 
-/** The player the buttons control: title, app, progress (tap or drag to seek) and controls. */
+/**
+ * The player the buttons control, styled like a phone's lock-screen player: the album cover big,
+ * with the title on it, then a slim position bar and round see-through buttons.
+ */
 @Composable
-private fun NowPlayingCard(np: NowPlaying?, player: MediaPlayer?, send: (InputEvent) -> Unit) {
+private fun NowPlayingCard(
+    np: NowPlaying?,
+    player: MediaPlayer?,
+    send: (InputEvent) -> Unit,
+    cover: ImageBitmap? = null,
+    dragToSeek: Boolean = true,
+) {
     fun control(action: MediaAction) =
         send(if (player != null) InputEvent.MediaControl(player.id, action) else InputEvent.Media(action))
     val playing = np?.playing == true
+    val onArt = Color.White
 
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-    ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
-            if (np == null) {
+    if (np == null) {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
                 Text("Nothing playing", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "Start music or a video on the PC. These buttons work with most players.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
                 )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(PadIcons.MusicNote, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        listOf(np.app.ifBlank { "Player" }, if (playing) "Playing" else "Paused").joinToString(" · "),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    RoundButton(PadIcons.SkipPrevious, "Previous track", MaterialTheme.colorScheme.onSecondaryContainer) { control(MediaAction.Previous) }
+                    RoundButton(PadIcons.Play, "Play", MaterialTheme.colorScheme.onSecondaryContainer) { control(MediaAction.PlayPause) }
+                    RoundButton(PadIcons.SkipNext, "Next track", MaterialTheme.colorScheme.onSecondaryContainer) { control(MediaAction.Next) }
                 }
-                Spacer(Modifier.height(6.dp))
+            }
+        }
+        return
+    }
+
+    // The cover, square, with the title over a dark fade at its foot.
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(1f).clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer))),
+    ) {
+        if (cover != null) {
+            Image(cover, "Album cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Icon(PadIcons.MusicNote, null, Modifier.align(Alignment.Center).size(120.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.35f))
+        }
+        Box(
+            Modifier.fillMaxWidth().fillMaxHeight(0.5f).align(Alignment.BottomCenter)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))),
+        )
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                np.title.ifBlank { "Untitled" },
+                color = onArt,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (np.artist.isNotBlank()) {
                 Text(
-                    np.title.ifBlank { "Untitled" },
-                    style = MaterialTheme.typography.titleLarge,
+                    np.artist,
+                    color = onArt.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (np.artist.isNotBlank()) {
-                    Text(
-                        np.artist,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Progress(np, player, send)
             }
+        }
+    }
 
-            // On the tinted card, previous / next sit on plain surface so they stand out.
-            val sideButtonColors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            )
-            // Long videos and streams (10 min+) the player can seek in get "10 s back / ahead.
-            val canSkip = player != null && player.canSeek && np != null &&
-                np.durationMs >= SKIP_FROM_MS && np.positionMs >= 0
-            fun skip(deltaMs: Long) {
-                if (player == null || np == null) return
-                val target = (np.positionAt(SystemClock.elapsedRealtime()) + deltaMs).coerceIn(0, np.durationMs)
-                send(InputEvent.MediaSeek(player.id, target))
-            }
-            // Streams often can't skip tracks: leave the greyed-out buttons away then.
-            val trackButtons = player == null || player.canPrevious || player.canNext
-            val side = if (canSkip && trackButtons) 52.dp else 60.dp
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (canSkip) SkipButton(back = true, side, sideButtonColors) { skip(-SKIP_MS) }
-                if (trackButtons) FilledTonalIconButton(
-                    onClick = { control(MediaAction.Previous) },
-                    Modifier.size(side),
-                    enabled = player?.canPrevious != false,
-                    colors = sideButtonColors,
-                ) { Icon(PadIcons.SkipPrevious, "Previous track", Modifier.size(28.dp)) }
-                FilledIconButton(onClick = { control(MediaAction.PlayPause) }, Modifier.size(if (canSkip && trackButtons) 76.dp else 84.dp)) {
-                    Icon(if (playing) PadIcons.Pause else PadIcons.Play, if (playing) "Pause" else "Play", Modifier.size(42.dp))
-                }
-                if (trackButtons) FilledTonalIconButton(
-                    onClick = { control(MediaAction.Next) },
-                    Modifier.size(side),
-                    enabled = player?.canNext != false,
-                    colors = sideButtonColors,
-                ) { Icon(PadIcons.SkipNext, "Next track", Modifier.size(28.dp)) }
-                if (canSkip) SkipButton(back = false, side, sideButtonColors) { skip(SKIP_MS) }
-            }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        Spacer(Modifier.height(10.dp))
+        Text(
+            listOf(np.app.ifBlank { "Player" }, if (playing) "Playing" else "Paused").joinToString(" · "),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+        )
+        Progress(np, player, send, dragToSeek)
+
+        // Long videos and streams (10 min+) the player can seek in get 10 s back / ahead.
+        val canSkip = player != null && player.canSeek && np.durationMs >= SKIP_FROM_MS && np.positionMs >= 0
+        fun skip(deltaMs: Long) {
+            if (player == null) return
+            val target = (np.positionAt(SystemClock.elapsedRealtime()) + deltaMs).coerceIn(0, np.durationMs)
+            send(InputEvent.MediaSeek(player.id, target))
+        }
+        // Streams often can't skip tracks: leave the greyed-out buttons away then.
+        val trackButtons = player == null || player.canPrevious || player.canNext
+        val tint = MaterialTheme.colorScheme.onSurface
+        Row(
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (canSkip) RoundButton(PadIcons.Replay, "Back 10 seconds", tint, badge = "10") { skip(-SKIP_MS) }
+            if (trackButtons) RoundButton(PadIcons.SkipPrevious, "Previous track", tint, enabled = player?.canPrevious != false) { control(MediaAction.Previous) }
+            RoundButton(if (playing) PadIcons.Pause else PadIcons.Play, if (playing) "Pause" else "Play", tint, big = true) { control(MediaAction.PlayPause) }
+            if (trackButtons) RoundButton(PadIcons.SkipNext, "Next track", tint, enabled = player?.canNext != false) { control(MediaAction.Next) }
+            if (canSkip) RoundButton(PadIcons.Forward, "Ahead 10 seconds", tint, badge = "10") { skip(SKIP_MS) }
+        }
+    }
+}
+
+/** A round, see-through button, as on a lock-screen player. */
+@Composable
+private fun RoundButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    big: Boolean = false,
+    enabled: Boolean = true,
+    badge: String? = null,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = tint.copy(alpha = if (big) 0.18f else 0.10f),
+        contentColor = tint.copy(alpha = if (enabled) 1f else 0.35f),
+        modifier = Modifier.size(if (big) 76.dp else 62.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(if (big) 38.dp else if (badge != null) 34.dp else 30.dp))
+            if (badge != null) Text(badge, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 /** How far into the track; a slider to seek when the player allows it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun Progress(np: NowPlaying, player: MediaPlayer?, send: (InputEvent) -> Unit) {
+private fun Progress(np: NowPlaying, player: MediaPlayer?, send: (InputEvent) -> Unit, dragToSeek: Boolean) {
     if (np.durationMs <= 0 || np.positionMs < 0) return
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(np.playing) {
@@ -219,20 +300,52 @@ private fun Progress(np: NowPlaying, player: MediaPlayer?, send: (InputEvent) ->
     }
     var dragging by remember { mutableStateOf(false) }
     var dragTo by remember { mutableFloatStateOf(0f) }
+    // A tap on the bar gives one or two value changes; a drag gives many. With "drag to seek", taps do nothing.
+    var moves by remember { mutableStateOf(0) }
     val position = if (dragging) dragTo.toLong() else np.positionAt(now)
     val seekable = player?.canSeek == true
 
     Spacer(Modifier.height(4.dp))
     Slider(
         value = position.toFloat().coerceIn(0f, np.durationMs.toFloat()),
-        onValueChange = { dragging = true; dragTo = it },
+        onValueChange = { dragging = true; dragTo = it; moves++ },
         onValueChangeFinished = {
-            if (player != null) send(InputEvent.MediaSeek(player.id, dragTo.toLong()))
+            if (player != null && (!dragToSeek || moves >= 3)) send(InputEvent.MediaSeek(player.id, dragTo.toLong()))
             dragging = false
+            moves = 0
         },
         valueRange = 0f..np.durationMs.toFloat(),
         enabled = seekable,
-        modifier = Modifier.height(28.dp).semantics { contentDescription = "Position in the track" },
+        modifier = Modifier.height(30.dp).semantics { contentDescription = "Position in the track" },
+        colors = SliderDefaults.colors(
+            activeTrackColor = MaterialTheme.colorScheme.onSurface,
+            inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+            disabledActiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            disabledInactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
+        ),
+        thumb = {
+            // A ring on a dot, bigger while dragging.
+            val d = if (dragging) 26.dp else 20.dp
+            Box(
+                Modifier.size(d).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
+                    .border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
+            )
+        },
+        track = { state ->
+            SliderDefaults.Track(
+                sliderState = state,
+                modifier = Modifier.height(4.dp),
+                enabled = seekable,
+                colors = SliderDefaults.colors(
+                    activeTrackColor = MaterialTheme.colorScheme.onSurface,
+                    inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                    disabledActiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    disabledInactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
+                ),
+                drawStopIndicator = null,
+                thumbTrackGapSize = 0.dp,
+            )
+        },
     )
     Row(Modifier.fillMaxWidth()) {
         Text(clock(position), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
@@ -369,27 +482,3 @@ private fun VolumeCard(status: PcStatus, volumeKeysControlPc: Boolean, setVolume
 private const val SKIP_MS = 10_000L
 private const val SKIP_FROM_MS = 10 * 60_000L
 
-/** "10 s back" / "10 s ahead": a circular arrow with 10 inside. */
-@Composable
-private fun SkipButton(
-    back: Boolean,
-    size: androidx.compose.ui.unit.Dp,
-    colors: androidx.compose.material3.IconButtonColors,
-    onClick: () -> Unit,
-) {
-    FilledTonalIconButton(onClick = onClick, Modifier.size(size), colors = colors) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                if (back) PadIcons.Replay else PadIcons.Forward,
-                if (back) "Back 10 seconds" else "Ahead 10 seconds",
-                Modifier.size(32.dp),
-            )
-            Text(
-                "10",
-                Modifier.padding(top = 4.dp),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
