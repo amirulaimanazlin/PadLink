@@ -44,6 +44,7 @@ internal sealed class DiscordControl
                 lock (_busy) problem = Act(action, channel);
                 if (problem is not null)
                 {
+                    Log.Write($"Discord {action}: {problem}");
                     try { await phone.SendAsync(new { type = "discord_result", ok = false, message = problem }); }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { /* session ending */ }
                 }
@@ -92,6 +93,7 @@ internal sealed class DiscordControl
             return Launch() ? null : "Couldn't find Discord on this PC.";
         }
 
+        Log.Write($"Discord: {action}{(channel.Length > 0 ? " #" + channel : "")} (running: {running}, window: {window != IntPtr.Zero})");
         if (!running) return "Discord isn't running on this PC.";
         if (window == IntPtr.Zero) return "Couldn't find Discord's window. Open Discord on the PC once, then try again.";
 
@@ -141,15 +143,22 @@ internal sealed class DiscordControl
     }
 
     /// <summary>Ctrl (+ <paramref name="extra"/>) + <paramref name="key"/>.</summary>
+    /// <summary>Ctrl (+ <paramref name="extra"/>) + <paramref name="key"/>, held briefly like a real press: Discord's own
+    /// keybinds (Settings › Keybinds) miss keys pressed and released in the same instant.</summary>
     private static void Chord(ushort key, ushort extra = 0)
     {
-        var keys = new List<NativeInput.Key> { NativeInput.VirtualKey(VK_CONTROL, up: false) };
-        if (extra != 0) keys.Add(NativeInput.VirtualKey(extra, up: false));
-        keys.Add(NativeInput.VirtualKey(key, up: false));
-        keys.Add(NativeInput.VirtualKey(key, up: true));
-        if (extra != 0) keys.Add(NativeInput.VirtualKey(extra, up: true));
-        keys.Add(NativeInput.VirtualKey(VK_CONTROL, up: true));
-        NativeInput.Keys(keys);
+        var down = new List<NativeInput.Key> { NativeInput.VirtualKey(VK_CONTROL, up: false) };
+        if (extra != 0) down.Add(NativeInput.VirtualKey(extra, up: false));
+        NativeInput.Keys(down);
+        Thread.Sleep(40);
+        NativeInput.Keys([NativeInput.VirtualKey(key, up: false)]);
+        Thread.Sleep(80);
+        NativeInput.Keys([NativeInput.VirtualKey(key, up: true)]);
+        Thread.Sleep(30);
+        var up = new List<NativeInput.Key>();
+        if (extra != 0) up.Add(NativeInput.VirtualKey(extra, up: true));
+        up.Add(NativeInput.VirtualKey(VK_CONTROL, up: true));
+        NativeInput.Keys(up);
     }
 
     /// <summary>Discord's main window (visible or tucked away in the tray), or zero.</summary>
