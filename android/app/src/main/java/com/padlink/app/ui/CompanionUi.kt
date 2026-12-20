@@ -92,8 +92,10 @@ fun CompanionSection(settings: CompanionSettings, onChange: (CompanionSettings) 
 
         Spacer(Modifier.height(4.dp))
         Text("When I walk away with my phone, the PC should", style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("none" to "Do nothing", "lock" to "Lock", "sleep" to "Sleep", "shutdown" to "Shut down").forEach { (id, label) ->
+        // Two rows of two, so every label fits.
+        listOf(listOf("none" to "Do nothing", "lock" to "Lock"), listOf("sleep" to "Sleep", "shutdown" to "Shut down")).forEach { row ->
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            row.forEach { (id, label) ->
                 FilterChip(
                     selected = settings.awayAction == id,
                     onClick = {
@@ -101,10 +103,11 @@ fun CompanionSection(settings: CompanionSettings, onChange: (CompanionSettings) 
                         // Noticing you left needs the background connection.
                         onChange(settings.copy(awayAction = id, stayConnected = settings.stayConnected || id != "none"))
                     },
-                    label = { Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1, softWrap = false) },
+                    label = { Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1) },
                     modifier = Modifier.weight(1f),
                 )
             }
+          }
         }
         Text(
             "After 30 s without your phone. Sleep and Shut down first show a 30 s countdown on the PC that you can cancel, and need \"Allow power controls\" on (otherwise the PC locks). Disconnecting in PadLink doesn't count as leaving.",
