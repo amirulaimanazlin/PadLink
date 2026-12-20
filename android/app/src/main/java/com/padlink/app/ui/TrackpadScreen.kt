@@ -146,21 +146,29 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     }
 
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        // The PC bar sits just above the tabs; while the phone keyboard is open (and the tabs are
+        // hidden) it moves to the top, with a Hide button for the keyboard.
+        val pcBar = @Composable { atTop: Boolean ->
             TopBar(
                 pcName = state.pc.name,
                 latencyMs = state.latencyMs,
                 status = status,
                 onBack = vm::disconnect,
                 onNowPlaying = { tab = Tab.Media },
-                // The keyboard opens from the bottom bar; up here there's only a Hide button while it's open.
                 keyboardOpen = if (keyboardOpen) true else null,
                 onKeyboard = { keyboardOpen = it },
                 onClipboard = { clipMessage = null; clipboardOpen = true },
                 onSettings = { settingsOpen = true },
+                modifier = if (atTop) Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                else Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
             )
-            if (!keyboardOpen) {
-                UpdateBanner(update, vm::installUpdate, vm.updater::dismiss, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
+        }
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            if (keyboardOpen) {
+                pcBar(true)
+            } else {
+                UpdateBanner(update, vm::installUpdate, vm.updater::dismiss, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
+                Spacer(Modifier.height(8.dp))
             }
 
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -182,9 +190,14 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             }
 
             when (mediaSheet) {
-                MediaSheet.Lyrics -> LyricsSheet(
-                    status.players?.let { com.padlink.app.net.pickPlayer(it, chosenPlayer)?.info } ?: status.nowPlaying,
-                ) { mediaSheet = null }
+                MediaSheet.Lyrics -> {
+                    val player = status.players?.let { com.padlink.app.net.pickPlayer(it, chosenPlayer) }
+                    LyricsSheet(
+                        player?.info ?: status.nowPlaying,
+                        // Tap a line to jump there, when the player can seek.
+                        onSeek = player?.takeIf { it.canSeek }?.let { p -> { ms: Long -> send(InputEvent.MediaSeek(p.id, ms)) } },
+                    ) { mediaSheet = null }
+                }
                 MediaSheet.Devices -> DevicesSheet(status.audioDevices, { send(it) }) { mediaSheet = null }
                 MediaSheet.MicSpeaker -> MicSpeakerSheet(audio, { mic, speaker -> vm.setAudio(state.pc, mic, speaker) }) { mediaSheet = null }
                 null -> Unit
@@ -201,6 +214,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             }
 
             if (!keyboardOpen) {
+                pcBar(false)
                 NavigationBar {
                     Tab.entries.forEach { t ->
                         NavigationBarItem(
@@ -240,12 +254,11 @@ private fun TopBar(
     onKeyboard: (Boolean) -> Unit,
     onClipboard: () -> Unit,
     onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = colors.surfaceVariant,
     ) {

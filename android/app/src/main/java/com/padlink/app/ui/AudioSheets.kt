@@ -72,7 +72,7 @@ private sealed interface LyricsState {
 /** Lyrics of what the PC is playing; timed lyrics follow the song. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LyricsSheet(nowPlaying: NowPlaying?, onDismiss: () -> Unit) {
+fun LyricsSheet(nowPlaying: NowPlaying?, onSeek: ((Long) -> Unit)?, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = 20.dp)) {
             if (nowPlaying == null || nowPlaying.title.isBlank()) {
@@ -108,7 +108,7 @@ fun LyricsSheet(nowPlaying: NowPlaying?, onDismiss: () -> Unit) {
                         TextButton(onClick = { retry++ }) { Text("Try again") }
                     }
                     is LyricsState.Ready -> when (val l = s.lyrics) {
-                        is Lyrics.Synced -> SyncedLyrics(l, nowPlaying)
+                        is Lyrics.Synced -> SyncedLyrics(l, nowPlaying, onSeek)
                         is Lyrics.Plain -> Text(
                             l.text,
                             Modifier.verticalScroll(rememberScrollState()),
@@ -134,7 +134,7 @@ fun LyricsSheet(nowPlaying: NowPlaying?, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SyncedLyrics(lyrics: Lyrics.Synced, np: NowPlaying) {
+private fun SyncedLyrics(lyrics: Lyrics.Synced, np: NowPlaying, onSeek: ((Long) -> Unit)?) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -158,10 +158,23 @@ private fun SyncedLyrics(lyrics: Lyrics.Synced, np: NowPlaying) {
                 )
             }
         }
+        if (onSeek != null) {
+            item {
+                Text(
+                    "Tap a line to jump there.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         itemsIndexed(lyrics.lines) { i, line ->
             val isCurrent = i == current
             Text(
                 line.text.ifBlank { "♪" },
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (onSeek != null) Modifier.clickable { onSeek(line.timeMs) } else Modifier)
+                    .padding(vertical = 2.dp),
                 style = if (isCurrent) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                 color = when {
