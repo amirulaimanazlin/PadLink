@@ -17,49 +17,59 @@ internal sealed class PairingForm : Form
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        ClientSize = new Size(400, 262);
         Font = new Font("Segoe UI", 10F);
         BackColor = Color.White;
+        // Size to the text, whatever the screen's scaling: fixed sizes cut the code off on
+        // scaled-up screens (TVs, 4K monitors).
+        AutoScaleMode = AutoScaleMode.None;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        int px(int dp) => (int)Math.Round(dp * DeviceDpi / 96.0);
+        int width = px(380);
 
-        var heading = new Label
+        var layout = new TableLayoutPanel
         {
-            Text = $"“{prompt.PhoneName}” wants to pair with this PC.",
-            AutoSize = false,
+            ColumnCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(px(20), px(16), px(20), px(16)),
+            Location = Point.Empty,
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        Label Line(string text, Font? font = null, Color? color = null, int gap = 8) => new()
+        {
+            Text = text,
+            Font = font ?? Font,
+            ForeColor = color ?? ForeColor,
+            AutoSize = true,
+            MaximumSize = new Size(width, 0),
+            MinimumSize = new Size(width, 0),
             TextAlign = ContentAlignment.MiddleCenter,
-            Bounds = new Rectangle(16, 16, 368, 40),
+            Anchor = AnchorStyles.None,
+            Margin = new Padding(0, 0, 0, px(gap)),
         };
 
-        var code = new Label
-        {
-            Name = "Code",
-            Text = $"{prompt.Code[..3]} {prompt.Code[3..]}",
-            Font = new Font("Segoe UI Semibold", 34F),
-            ForeColor = Color.FromArgb(34, 120, 70),
-            AutoSize = false,
-            TextAlign = ContentAlignment.MiddleCenter,
-            Bounds = new Rectangle(16, 60, 368, 70),
-        };
-
-        var hint = new Label
-        {
-            Text = "Type this code on your phone.\nOnly pair phones you own: a paired phone\ncan control this PC.",
-            ForeColor = Color.DimGray,
-            AutoSize = false,
-            TextAlign = ContentAlignment.MiddleCenter,
-            Bounds = new Rectangle(16, 132, 368, 66),
-        };
+        var heading = Line($"“{prompt.PhoneName}” wants to pair with this PC.");
+        var code = Line($"{prompt.Code[..3]} {prompt.Code[3..]}", new Font("Segoe UI Semibold", 34F), Color.FromArgb(34, 120, 70));
+        code.Name = "Code";
+        var hint = Line("Type this code on your phone.\nOnly pair phones you own:\na paired phone can control this PC.", color: Color.DimGray, gap: 14);
 
         var cancel = new Button
         {
             Text = "Cancel",
-            Bounds = new Rectangle(150, 210, 100, 34),
+            AutoSize = true,
+            MinimumSize = new Size(px(100), px(32)),
+            Anchor = AnchorStyles.None,
             DialogResult = DialogResult.Cancel,
         };
         CancelButton = cancel;
 
-        Controls.AddRange([heading, code, hint, cancel]);
+        layout.Controls.Add(heading);
+        layout.Controls.Add(code);
+        layout.Controls.Add(hint);
+        layout.Controls.Add(cancel);
+        Controls.Add(layout);
 
         prompt.Finished += OnPromptFinished;
         FormClosed += (_, _) =>
