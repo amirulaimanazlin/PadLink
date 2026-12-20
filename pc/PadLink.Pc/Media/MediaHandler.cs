@@ -385,6 +385,12 @@ internal sealed class MediaHandler : IDisposable
                 if (NativeInput.DryRun) { Log.Write($"[dry-run] media_seek {id} {ms}"); return; }
                 bool moved = await session.TryChangePlaybackPositionAsync(TimeSpan.FromMilliseconds(ms).Ticks);
                 Log.Write($"Seek {session.SourceAppUserModelId} to {TimeSpan.FromMilliseconds(ms):h\\:mm\\:ss}: {(moved ? "done" : "the player refused")}");
+                // Some players say yes and then ignore it: note where it really is a moment later.
+                _ = Task.Delay(1500).ContinueWith(_ =>
+                {
+                    try { Log.Write($"  {session.SourceAppUserModelId} now at {session.GetTimelineProperties().Position:h\\:mm\\:ss}"); }
+                    catch (Exception ex) when (ex is not OutOfMemoryException) { }
+                });
             }
             else
             {
