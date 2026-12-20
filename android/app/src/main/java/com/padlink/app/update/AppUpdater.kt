@@ -22,7 +22,7 @@ data class Release(val version: String, val apkUrl: String, val sha256: String?,
 
 /** Pure helpers (unit-tested). */
 object Releases {
-    const val REPO = "amirulaimanazlin/PhoneMouse"
+    const val REPO = "amirulaimanazlin/PadLink"
     const val ASSET = "PadLink.apk"
 
     /** "v1.2.3" → [1, 2, 3]; null if it isn't a version. */

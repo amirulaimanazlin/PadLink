@@ -18,6 +18,8 @@ data class PcStatus(
     val appIcons: Map<String, ByteArray> = emptyMap(),
     /** Album covers (JPEG bytes) by key, the last few tracks'. */
     val art: Map<String, ByteArray> = emptyMap(),
+    /** Discord is running on the PC (PC 1.5+): the Discord tab shows only then. */
+    val discordRunning: Boolean = false,
     /** The PC's speakers and microphones (null until the PC says). */
     val audioDevices: AudioDevices? = null,
     /** Every player on the PC (null if the PC is older than 1.4 and doesn't say). */
@@ -133,6 +135,7 @@ internal fun PcStatus.apply(message: JSONObject, nowMs: Long = 0L): PcStatus? = 
         val png = decodePng(message.optString("icon"))
         if (key.isEmpty() || png == null || appIcons.size >= 200) this else copy(appIcons = appIcons + (key to png))
     }
+    "discord_status" -> copy(discordRunning = message.optBoolean("running"))
     "media_art" -> {
         val key = message.optString("key").take(40)
         val jpeg = decodePng(message.optString("image"))

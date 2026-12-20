@@ -128,7 +128,7 @@ object LyricsClient {
             c.connectTimeout = 8_000
             c.readTimeout = 8_000
             // LRCLIB asks apps to say who they are.
-            c.setRequestProperty("User-Agent", "PadLink (https://github.com/amirulaimanazlin/PhoneMouse)")
+            c.setRequestProperty("User-Agent", "PadLink (https://github.com/amirulaimanazlin/PadLink)")
             return when (c.responseCode) {
                 200 -> c.inputStream.bufferedReader().use { it.readText() }
                 404 -> null

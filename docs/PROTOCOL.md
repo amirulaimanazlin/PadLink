@@ -365,7 +365,8 @@ Phone → PC `{type:"discord", action, channel?}`:
 
 Discord has no public API for this, and its window exposes no accessibility tree, so the PC brings
 Discord's window forward, presses the keys, and puts back the window that was in front (hiding or
-minimising Discord again). PadLink can't tell whether you're muted. Problems come back as
+minimising Discord again). PadLink can't tell whether you're muted. PC → phone `{type:"discord_status", running}`: sent on connect and whenever Discord starts or quits
+(checked every 2 s); the phone shows its Discord tab only while `running`. Problems come back as
 `{type:"discord_result", ok:false, message}`, shown on the phone. Mic and speakers are the PC's
 default devices (`audio_device_set`), which Discord follows while its devices are set to Default.
 

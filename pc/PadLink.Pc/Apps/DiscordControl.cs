@@ -19,9 +19,16 @@ internal sealed class DiscordControl
 {
     private static readonly string[] ProcessNames = ["Discord", "DiscordPTB", "DiscordCanary"];
     private readonly object _busy = new();
+    private readonly ControlServer _server;
+    private readonly System.Threading.Timer _watch;
+    private int _running = -1; // last state sent: -1 not checked yet, 0 no, 1 yes
 
     public DiscordControl(ControlServer server)
     {
+        _server = server;
+        // The phone shows its Discord tab only while Discord runs here: say so on connect and on change.
+        server.PhoneConnected += phone => _ = SendStatusAsync(phone, IsRunning());
+        _watch = new System.Threading.Timer(_ => Watch(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
         server.MessageReceived += (phone, message) =>
         {
             if (Json.Type(message) != "discord") return;
@@ -42,6 +49,32 @@ internal sealed class DiscordControl
                 }
             });
         };
+    }
+
+    private void Watch()
+    {
+        if (_server.Connected.Count == 0) return;
+        bool running = IsRunning();
+        if (Interlocked.Exchange(ref _running, running ? 1 : 0) == (running ? 1 : 0)) return;
+        foreach (var phone in _server.Connected) _ = SendStatusAsync(phone, running);
+    }
+
+    private static async Task SendStatusAsync(ConnectedPhone phone, bool running)
+    {
+        try { await phone.SendAsync(new { type = "discord_status", running }); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* session ending */ }
+    }
+
+    private static bool IsRunning()
+    {
+        foreach (var name in ProcessNames)
+        {
+            var found = Process.GetProcessesByName(name);
+            bool any = found.Length > 0;
+            foreach (var p in found) p.Dispose();
+            if (any) return true;
+        }
+        return false;
     }
 
     /// <summary>Does it; returns what went wrong for the phone to show, or null.</summary>

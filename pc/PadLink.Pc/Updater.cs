@@ -14,7 +14,7 @@ namespace PadLink.Pc;
 /// </summary>
 internal sealed class Updater : IDisposable
 {
-    public const string Repo = "amirulaimanazlin/PhoneMouse";
+    public const string Repo = "amirulaimanazlin/PadLink";
     private const string AssetName = "PadLink.exe";
     private static readonly TimeSpan CheckEvery = TimeSpan.FromHours(6);
     private static readonly TimeSpan RetryWhileBusy = TimeSpan.FromMinutes(30);

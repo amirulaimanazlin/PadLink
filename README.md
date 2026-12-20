@@ -55,7 +55,7 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
 
 ## Install
 
-1. **Phone:** download `PadLink.apk` from the [latest release](https://github.com/amirulaimanazlin/PhoneMouse/releases/latest)
+1. **Phone:** download `PadLink.apk` from the [latest release](https://github.com/amirulaimanazlin/PadLink/releases/latest)
    on your Android phone and open it. Allow installing from that app when Android asks (and tap
    "Install anyway" if Play Protect warns, since it isn't from the Play Store).
 2. **PC:** download `PadLink.exe` from the same release and run it (no install or .NET needed), then

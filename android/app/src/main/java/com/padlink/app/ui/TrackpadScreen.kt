@@ -107,7 +107,9 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val discordChannels by vm.discordChannels.collectAsStateWithLifecycle()
     // A page that was just hidden in Settings: go back to the trackpad.
-    LaunchedEffect(tabs, tab) { if (tab.nav !in tabs.shown) tab = Tab.Trackpad }
+    // The Discord tab only while Discord is open on the PC.
+    val pages = tabs.shown.filter { it != NavItem.Discord || status.discordRunning }
+    LaunchedEffect(pages, tab) { if (tab.nav !in pages) tab = Tab.Trackpad }
 
     // Clipboard: content from the PC goes straight onto the phone's clipboard.
     val context = LocalContext.current
@@ -172,7 +174,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             if (keyboardOpen) {
                 pcBar(true)
                 // The tabs are hidden while typing: a slim row of the same pages (closes the keyboard).
-                PageStrip(tabs.shown.filter { it != NavItem.Keys }, tab.nav) { item ->
+                PageStrip(pages.filter { it != NavItem.Keys }, tab.nav) { item ->
                     keyboardOpen = false
                     Tab.entries.firstOrNull { it.nav == item }?.let { tab = it }
                 }
@@ -238,7 +240,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             if (!keyboardOpen) {
                 pcBar(false)
                 NavigationBar {
-                    tabs.shown.forEach { item ->
+                    pages.forEach { item ->
                         val t = Tab.entries.firstOrNull { it.nav == item }
                         NavigationBarItem(
                             selected = t != null && tab == t,
