@@ -50,6 +50,11 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
 - [x] **Your bottom bar (1.5):** Settings → Bottom bar reorders the pages and hides the ones you
       don't use. The album cover shows behind the player, and the position bar seeks only when dragged
       (a Settings switch).
+- [x] **Companion (1.6):** share links, text and files to PadLink to send them to the PC; send
+      files to the phone from Explorer (Send to › Phone (PadLink)) or the tray; ring the phone from the
+      tray; and have the PC lock, sleep or shut down when the phone leaves the Wi-Fi (Settings › Companion).
+- [x] **Screen tab (1.6):** a still picture of the PC's screen, to zoom into (tray switch on the PC).
+      Slides shows only while a presentation is open; double-tap the album cover to skip.
 - [x] **Web version:** any phone (iPhone too) can use PadLink from its browser, with no app to
       install. The PC app serves the page itself; see [Use it from a browser](#use-it-from-a-browser).
 
