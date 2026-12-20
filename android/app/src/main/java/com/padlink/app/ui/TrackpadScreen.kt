@@ -168,6 +168,10 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                 status = status,
                 onBack = vm::disconnect,
                 onNowPlaying = { tab = Tab.Media },
+                barPlayer = status.players?.let { com.padlink.app.net.pickPlayer(it, chosenPlayer) },
+                onPlayPause = { player ->
+                    send(if (player != null) InputEvent.MediaControl(player.id, com.padlink.app.net.MediaAction.PlayPause) else InputEvent.Media(com.padlink.app.net.MediaAction.PlayPause))
+                },
                 keyboardOpen = if (keyboardOpen) true else null,
                 onKeyboard = { keyboardOpen = it },
                 onClipboard = { clipMessage = null; clipboardOpen = true },
@@ -298,6 +302,8 @@ private fun TopBar(
     status: PcStatus,
     onBack: () -> Unit,
     onNowPlaying: () -> Unit,
+    barPlayer: com.padlink.app.net.MediaPlayer?,
+    onPlayPause: (com.padlink.app.net.MediaPlayer?) -> Unit,
     keyboardOpen: Boolean?,
     onKeyboard: (Boolean) -> Unit,
     onClipboard: () -> Unit,
@@ -323,23 +329,41 @@ private fun TopBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    status.activeWindow?.let { WindowLabel(it) }
+                    status.activeWindow?.let { WindowLabel(it, (barPlayer?.info ?: status.nowPlaying)?.title) }
                 }
-                val np = status.nowPlaying
+                // What's playing (the Media tab's player): tap to open Media; the button really plays / pauses.
+                val np = barPlayer?.info ?: status.nowPlaying
                 if (np != null) {
+                    val art = barPlayer?.art?.let { status.art[it] }
+                    val cover = remember(art) { art?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
                     Row(
-                        Modifier.clickable(onClick = onNowPlaying).padding(top = 2.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onNowPlaying).padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(if (np.playing) PadIcons.Pause else PadIcons.Play, null, Modifier.size(14.dp), tint = colors.onSurfaceVariant)
-                        Spacer(Modifier.width(4.dp))
+                        if (cover != null) {
+                            Image(cover, null, Modifier.size(20.dp).clip(RoundedCornerShape(4.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        } else {
+                            Icon(PadIcons.MusicNote, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            listOf(np.title, np.artist).filter { it.isNotBlank() }.joinToString(" - "),
+                            listOf(np.title, np.artist).filter { it.isNotBlank() }.joinToString(" · "),
+                            Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        Surface(
+                            onClick = { onPlayPause(barPlayer) },
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = colors.primary.copy(alpha = 0.18f),
+                            modifier = Modifier.padding(start = 6.dp).size(28.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(if (np.playing) PadIcons.Pause else PadIcons.Play, if (np.playing) "Pause" else "Play", Modifier.size(18.dp), tint = colors.primary)
+                            }
+                        }
                     }
                 } else {
                     Text(
@@ -363,7 +387,7 @@ private fun TopBar(
 }
 
 @Composable
-private fun WindowLabel(window: ActiveWindow) {
+private fun WindowLabel(window: ActiveWindow, playingTitle: String? = null) {
     Text(" · ", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val icon = remember(window.iconPng) {
         window.iconPng?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
@@ -372,6 +396,8 @@ private fun WindowLabel(window: ActiveWindow) {
         Image(icon, null, Modifier.size(18.dp))
         Spacer(Modifier.width(4.dp))
     }
+    // The window playing what the line below shows: its icon is enough, not the same title twice.
+    if (icon != null && !playingTitle.isNullOrBlank() && window.title.contains(playingTitle.take(24), ignoreCase = true)) return
     Text(
         window.title,
         style = MaterialTheme.typography.titleSmall,
