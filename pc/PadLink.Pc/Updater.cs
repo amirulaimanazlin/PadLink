@@ -59,6 +59,50 @@ internal sealed class Updater : IDisposable
         }
     }
 
+    private sealed record Latest(Version Version, string? Url, long Size, string? Sha256);
+
+    /// <summary>
+    /// The latest release. GitHub's API allows 60 unsigned-in calls an hour per home connection, shared
+    /// by every PadLink (and browser) on it; when that runs out, read the version from the releases
+    /// page instead and the checksum from the release's SHA256SUMS.txt (neither counts).
+    /// </summary>
+    private static async Task<Latest?> FindLatestAsync(HttpClient http)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(await http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases/latest"));
+            var root = doc.RootElement;
+            if (!TryParseTag(root.GetProperty("tag_name").GetString() ?? "", out var version)) return null;
+            foreach (var a in root.GetProperty("assets").EnumerateArray())
+            {
+                if (!string.Equals(a.GetProperty("name").GetString(), AssetName, StringComparison.OrdinalIgnoreCase)) continue;
+                string? sha = a.TryGetProperty("digest", out var d) && d.GetString() is { } s && s.StartsWith("sha256:") ? s["sha256:".Length..] : null;
+                return new Latest(version, a.GetProperty("browser_download_url").GetString(), a.GetProperty("size").GetInt64(), sha);
+            }
+            return new Latest(version, null, -1, null);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests)
+        {
+            Log.Write("GitHub's API limit is used up for now; checking the releases page instead");
+        }
+
+        using var noRedirect = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+        noRedirect.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("PadLink-updater", Current.ToString()));
+        using var page = await noRedirect.GetAsync($"https://github.com/{Repo}/releases/latest");
+        var location = page.Headers.Location?.ToString() ?? "";
+        int at = location.LastIndexOf("/tag/", StringComparison.Ordinal);
+        if (at < 0) throw new InvalidDataException("no latest release");
+        string tag = location[(at + 5)..];
+        if (!System.Text.RegularExpressions.Regex.IsMatch(tag, @"^v?\d+(\.\d+){1,3}$") || !TryParseTag(tag, out var latest)) throw new InvalidDataException("odd release tag");
+        if (latest <= Current) return new Latest(latest, null, -1, null);
+        string sums = await http.GetStringAsync($"https://github.com/{Repo}/releases/download/{tag}/SHA256SUMS.txt");
+        string? hash = sums.Split('\n').Select(l => l.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .FirstOrDefault(p => p.Length == 2 && p[1].TrimStart('*').Equals(AssetName, StringComparison.OrdinalIgnoreCase))?[0];
+        // Never install without a checksum to check it against.
+        if (hash is null || hash.Length != 64) return new Latest(latest, null, -1, null);
+        return new Latest(latest, $"https://github.com/{Repo}/releases/download/{tag}/{AssetName}", -1, hash);
+    }
+
     public async Task CheckAsync(bool manual)
     {
         if (!Enabled || !CanUpdate)
@@ -73,19 +117,14 @@ internal sealed class Updater : IDisposable
             http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("PadLink-updater", Current.ToString()));
             http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
 
-            using var doc = JsonDocument.Parse(await http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases/latest"));
-            var root = doc.RootElement;
-            var tag = root.GetProperty("tag_name").GetString() ?? "";
-            if (!TryParseTag(tag, out var latest) || latest <= Current)
+            var found = await FindLatestAsync(http);
+            if (found is null || found.Version <= Current)
             {
                 Status?.Invoke($"Up to date ({Current})");
                 return;
             }
-
-            JsonElement? asset = null;
-            foreach (var a in root.GetProperty("assets").EnumerateArray())
-                if (string.Equals(a.GetProperty("name").GetString(), AssetName, StringComparison.OrdinalIgnoreCase)) asset = a;
-            if (asset is not { } found)
+            var latest = found.Version;
+            if (found.Url is null)
             {
                 Status?.Invoke($"Version {latest} has no PC download yet");
                 return;
@@ -102,16 +141,13 @@ internal sealed class Updater : IDisposable
             Log.Write($"Downloading update {latest}");
             var exe = Environment.ProcessPath!;
             var newPath = exe + ".new";
-            var bytes = await http.GetByteArrayAsync(found.GetProperty("browser_download_url").GetString());
-            if (found.TryGetProperty("size", out var size) && size.GetInt64() != bytes.Length)
+            var bytes = await http.GetByteArrayAsync(found.Url);
+            if (found.Size > 0 && found.Size != bytes.Length)
                 throw new InvalidDataException("download size doesn't match");
-            // GitHub reports each asset's SHA-256 ("sha256:…"); refuse anything that doesn't match.
-            if (found.TryGetProperty("digest", out var digest) && digest.GetString() is { } d && d.StartsWith("sha256:"))
-            {
-                var actual = Convert.ToHexString(SHA256.HashData(bytes));
-                if (!actual.Equals(d["sha256:".Length..], StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("download checksum doesn't match");
-            }
+            // GitHub reports each asset's SHA-256; refuse anything that doesn't match.
+            if (found.Sha256 is { } expected
+                && !Convert.ToHexString(SHA256.HashData(bytes)).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("download checksum doesn't match");
             await File.WriteAllBytesAsync(newPath, bytes);
 
             // A running exe can be renamed (not overwritten): move it aside, put the new one in place.

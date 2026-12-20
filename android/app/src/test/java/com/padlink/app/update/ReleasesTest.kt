@@ -38,4 +38,13 @@ class ReleasesTest {
         assertNull(Releases.newerRelease(release("v1.2.0", assetName = "PadLink.exe"), "1.1.0"))
         assertNull(Releases.newerRelease(release("v1.2.0", url = "https://example.com/PadLink.apk"), "1.1.0"))
     }
+
+    @Test fun readsTheChecksumFile() {
+        val a = "a".repeat(64)
+        val b = "b".repeat(64)
+        val sums = "$a *PadLink.exe\n$b  PadLink.apk\n"
+        assertEquals(b, Releases.shaFor(sums, "PadLink.apk"))
+        assertEquals(a, Releases.shaFor(sums, "PadLink.exe"))
+        assertNull(Releases.shaFor("nothoughts PadLink.apk", "PadLink.apk"))
+    }
 }

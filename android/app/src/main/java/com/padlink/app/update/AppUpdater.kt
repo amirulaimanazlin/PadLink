@@ -44,6 +44,12 @@ object Releases {
         return false
     }
 
+    /** The SHA-256 for [name] in a release's SHA256SUMS.txt (lines of "hash  name" or "hash *name"). */
+    fun shaFor(sums: String, name: String): String? = sums.lineSequence()
+        .map { it.trim().split(Regex("\\s+")) }
+        .firstOrNull { it.size == 2 && it[1].removePrefix("*").equals(name, ignoreCase = true) }
+        ?.get(0)?.takeIf { it.length == 64 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }
+
     /** The release in GitHub's "latest release" JSON, if it's newer than [current] and has the APK. */
     fun newerRelease(json: JSONObject, current: String): Release? {
         val tag = json.optString("tag_name")
@@ -93,8 +99,14 @@ class AppUpdater(private val context: Context) {
         if (manual) _state.value = State.Checking
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                val json = JSONObject(httpGet("https://api.github.com/repos/${Releases.REPO}/releases/latest").decodeToString())
-                Releases.newerRelease(json, currentVersion)
+                try {
+                    val json = JSONObject(httpGet("https://api.github.com/repos/${Releases.REPO}/releases/latest").decodeToString())
+                    Releases.newerRelease(json, currentVersion)
+                } catch (e: IOException) {
+                    // GitHub allows 60 API calls an hour per home connection, shared by every PadLink on it.
+                    if (e.message != "HTTP 403" && e.message != "HTTP 429") throw e
+                    latestFromPage()
+                }
             }
         }
         val release = result.getOrNull()
@@ -145,6 +157,30 @@ class AppUpdater(private val context: Context) {
         } catch (e: Exception) {
             _state.value = State.Failed(release, e.message ?: "Download failed.")
         }
+    }
+
+    /**
+     * The latest release without GitHub's API: the version from where the releases page redirects,
+     * the checksum from the release's SHA256SUMS.txt. Never offers an update it can't check.
+     */
+    private fun latestFromPage(): Release? {
+        val conn = URL("https://github.com/${Releases.REPO}/releases/latest").openConnection() as HttpURLConnection
+        val location = try {
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 15_000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", "PadLink-updater")
+            conn.responseCode
+            conn.getHeaderField("Location") ?: throw IOException("no latest release")
+        } finally {
+            conn.disconnect()
+        }
+        val tag = location.substringAfterLast("/tag/", "")
+        if (!Regex("v?\\d+(\\.\\d+){1,3}").matches(tag)) throw IOException("odd release tag")
+        if (!Releases.isNewer(tag, currentVersion)) return null
+        val base = "https://github.com/${Releases.REPO}/releases/download/$tag"
+        val sha = Releases.shaFor(httpGet("$base/SHA256SUMS.txt").decodeToString(), Releases.ASSET) ?: return null
+        return Release(tag.removePrefix("v"), "$base/${Releases.ASSET}", sha, -1)
     }
 
     private fun httpGet(url: String): ByteArray {
