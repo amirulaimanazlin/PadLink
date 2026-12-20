@@ -76,6 +76,7 @@ internal sealed class TrayContext : ApplicationContext
         _ = new Power.PowerHandler(_server, _settings);
         _ = new Apps.AppSwitcher(_server);
         _ = new Apps.DiscordControl(_server);
+        _ = new Apps.SlidesWatch(_server);
         _ = new Clipboard.ClipboardHandler(_server, OnUi);
         _files = new Transfers.FileTransfer(_server, OnUi, (message, path) => OnUi(() => Notify(message, path)));
         _ = new Power.AwayAction(_server, _settings, OnUi);

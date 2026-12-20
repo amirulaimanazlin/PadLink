@@ -391,3 +391,7 @@ Phone → PC `away_action {action: "none" | "lock" | "sleep" | "shutdown"}`, sen
 ## Screen snapshots (1.6)
 
 Phone → PC `screen_peek {monitor}` (−1: the screen with the mouse). The PC replies with `screen_shot {id, part, parts, width, height, monitor, monitors, data}`: a JPEG (at most 1600 px on its long side) in Base64, split into parts of 48 000 characters sent in order. It replies `screen_denied {message}` to browsers, while "Let phones see the screen" is off in the tray menu, or if the capture fails. The PC shows a notice at most every 5 minutes while a phone looks.
+
+## Slides tab (1.6)
+
+PC → phone `slides_status {open}`, on connect and whenever it changes (checked every 2 s): true while PowerPoint, LibreOffice Impress or WPS Presentation runs, or a window's title shows Google Slides, Canva, PowerPoint for the web, Keynote or Prezi (for a browser, that's the tab in front). The phone shows its Slides tab only while it's true; a PC app that never sends it (older than 1.6) keeps the tab.

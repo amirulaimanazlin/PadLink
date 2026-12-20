@@ -70,7 +70,7 @@ fun TabLayoutSection(layout: TabLayout, onChange: (TabLayout) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Bottom bar", style = MaterialTheme.typography.titleSmall)
         Text(
-            "Choose what's in the bar at the bottom. Up and down move an item left and right. Discord shows only while Discord is open on the PC.",
+            "Choose what's in the bar at the bottom. Up and down move an item left and right. Discord and Slides show only while Discord or a presentation (PowerPoint, Google Slides, Canva…) is open on the PC.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

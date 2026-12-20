@@ -111,8 +111,10 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     val transfers by vm.transfers.items.collectAsStateWithLifecycle()
     val screen by vm.screen.state.collectAsStateWithLifecycle()
     // A page that was just hidden in Settings: go back to the trackpad.
-    // The Discord tab only while Discord is open on the PC.
-    val pages = tabs.shown.filter { it != NavItem.Discord || status.discordRunning }
+    // The Discord tab only while Discord is open on the PC, Slides only while a presentation is.
+    val pages = tabs.shown.filter {
+        (it != NavItem.Discord || status.discordRunning) && (it != NavItem.Slides || status.slidesOpen != false)
+    }
     LaunchedEffect(pages, tab) { if (tab.nav !in pages) tab = Tab.Trackpad }
 
     // Clipboard: content from the PC goes straight onto the phone's clipboard.
