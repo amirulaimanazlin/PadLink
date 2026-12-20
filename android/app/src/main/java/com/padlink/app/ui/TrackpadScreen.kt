@@ -178,12 +178,8 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
         }
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             if (keyboardOpen) {
+                // While typing: just the PC bar on top (its keyboard button or Back closes the keyboard).
                 pcBar(true)
-                // The tabs are hidden while typing: a slim row of the same pages (closes the keyboard).
-                PageStrip(pages.filter { it != NavItem.Keys }, tab.nav) { item ->
-                    keyboardOpen = false
-                    Tab.entries.firstOrNull { it.nav == item }?.let { tab = it }
-                }
             } else {
                 UpdateBanner(update, vm::installUpdate, vm.updater::dismiss, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
                 Spacer(Modifier.height(8.dp))
@@ -401,26 +397,29 @@ private fun ColumnScope.TrackpadPanel(
             ScrollStrip(settings, onEvent = send, modifier = Modifier.width(48.dp).fillMaxHeight())
             Spacer(Modifier.width(8.dp))
         }
-        TouchPad(settings, onEvent = send, modifier = Modifier.weight(1f).fillMaxHeight())
+        TouchPad(settings, onEvent = send, modifier = Modifier.weight(1f).fillMaxHeight(), hint = !keyboardOpen)
         if (!settings.leftHanded) {
             Spacer(Modifier.width(8.dp))
             ScrollStrip(settings, onEvent = send, modifier = Modifier.width(48.dp).fillMaxHeight())
         }
     }
 
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val (first, last) = if (settings.leftHanded) MouseButton.Right to MouseButton.Left else MouseButton.Left to MouseButton.Right
-        MouseButtonPad(first.name, first, send, Modifier.weight(3f))
-        MouseButtonPad("", MouseButton.Middle, send, Modifier.weight(1f), description = "Middle")
-        MouseButtonPad(last.name, last, send, Modifier.weight(3f))
+    // While typing the trackpad is a slim strip: tap it to click; the buttons come back with the keyboard closed.
+    if (!keyboardOpen) {
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val (first, last) = if (settings.leftHanded) MouseButton.Right to MouseButton.Left else MouseButton.Left to MouseButton.Right
+            MouseButtonPad("", first, send, Modifier.weight(3f), description = first.name)
+            MouseButtonPad("", MouseButton.Middle, send, Modifier.weight(1f), description = "Middle")
+            MouseButtonPad("", last, send, Modifier.weight(3f), description = last.name)
+        }
     }
     // Last, so its Ctrl/Alt/Shift/Win bar sits right on top of the phone keyboard.
     KeyboardInput(open = keyboardOpen, onClosed = { setKeyboardOpen(false) }, onEvent = send)
 }
 
 @Composable
-private fun TouchPad(settings: TrackpadSettings, onEvent: (InputEvent) -> Unit, modifier: Modifier = Modifier) {
+private fun TouchPad(settings: TrackpadSettings, onEvent: (InputEvent) -> Unit, modifier: Modifier = Modifier, hint: Boolean = true) {
     val currentOnEvent by rememberUpdatedState(onEvent)
     val gestures = remember(settings) {
         TrackpadGestures(
@@ -467,7 +466,7 @@ private fun TouchPad(settings: TrackpadSettings, onEvent: (InputEvent) -> Unit, 
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        if (hint)         Text(
             "Slide to move · tap to click\nHold still, or tap with two fingers: right-click\nTwo fingers slide: scroll · tap then slide: drag",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
@@ -549,9 +548,9 @@ private fun MouseButtonPad(
     Box(
         modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (pressed) colors.primaryContainer else colors.surfaceVariant)
-            .border(1.dp, colors.outlineVariant, RoundedCornerShape(16.dp))
+            .border(1.dp, colors.outlineVariant, RoundedCornerShape(12.dp))
             .semantics { contentDescription = "$description mouse button" }
             .pointerInput(button) {
                 awaitEachGesture {

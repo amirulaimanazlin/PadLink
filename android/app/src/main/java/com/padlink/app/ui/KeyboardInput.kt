@@ -1,5 +1,8 @@
 package com.padlink.app.ui
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -131,13 +134,16 @@ fun KeyboardInput(
             }
         }
         val press: (String, Set<KeyMod>) -> Unit = { key, mods -> tracker.key(InputEvent.Key(key, mods)) }
-        when (group) {
-            KeyGroup.Keys -> KeyGrid(EditKeys, columns = 6, press)
-            KeyGroup.Arrows -> KeyGrid(ArrowKeys, columns = 4, press)
-            KeyGroup.FKeys -> KeyGrid(FunctionKeys, columns = 6, press)
-            KeyGroup.Shortcuts -> KeyGrid(Shortcuts, columns = 5, press)
-        }
-        // One group at a time, so every key is in view without scrolling sideways.
+        // One row of the chosen group: swipe it sideways for the rest.
+        KeyRow(
+            when (group) {
+                KeyGroup.Keys -> EditKeys
+                KeyGroup.Arrows -> ArrowKeys
+                KeyGroup.FKeys -> FunctionKeys
+                KeyGroup.Shortcuts -> Shortcuts
+            },
+            press,
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             KeyGroup.entries.forEach { g ->
                 FilterChip(
@@ -163,10 +169,9 @@ private val EditKeys = listOf(
     key("Home", "home"), key("End", "end"), key("PgUp", "pageup"), key("PgDn", "pagedown"), key("Start", "win"), key("PrtSc", "printscreen"),
 )
 
-// Laid out like a keyboard's arrow block.
 private val ArrowKeys = listOf(
-    key("Home", "home"), key("↑", "up"), key("End", "end"), key("PgUp", "pageup"),
-    key("←", "left"), key("↓", "down"), key("→", "right"), key("PgDn", "pagedown"),
+    key("←", "left"), key("↑", "up"), key("↓", "down"), key("→", "right"),
+    key("Home", "home"), key("End", "end"), key("PgUp", "pageup"), key("PgDn", "pagedown"),
 )
 
 private val FunctionKeys = (1..12).map { key("F$it", "f$it") }
@@ -179,33 +184,25 @@ private val Shortcuts = listOf(
 )
 
 @Composable
-private fun KeyGrid(keys: List<PadKey>, columns: Int, press: (String, Set<KeyMod>) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        keys.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { (label, k, mods) ->
-                    Surface(
-                        onClick = { press(k, mods) },
-                        modifier = Modifier.weight(1f).height(42.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (mods.isEmpty()) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                label,
-                                style = when {
-                                    label.length == 1 -> MaterialTheme.typography.titleLarge
-                                    label.length > 6 -> MaterialTheme.typography.labelSmall
-                                    else -> MaterialTheme.typography.labelLarge
-                                },
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
+private fun KeyRow(keys: List<PadKey>, press: (String, Set<KeyMod>) -> Unit) {
+    val scroll = rememberScrollState()
+    // Back to the start when another group is picked.
+    LaunchedEffect(keys) { scroll.scrollTo(0) }
+    Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        keys.forEach { (label, k, mods) ->
+            Surface(
+                onClick = { press(k, mods) },
+                modifier = Modifier.widthIn(min = 56.dp).height(42.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = if (mods.isEmpty()) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        label,
+                        style = if (label.length == 1) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
                 }
-                // Keep a short last row's keys the same size as the rest.
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
