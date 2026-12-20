@@ -24,6 +24,9 @@ internal static class Program
         Input.NativeInput.DryRun = args.Contains("--dry-run-input");
         // Development copies (--allow-multiple / --dry-run-input) never update themselves.
         Updater.Enabled = !args.Contains("--allow-multiple") && !Input.NativeInput.DryRun;
+        // Development only: also serve the web version as plain HTTP on 127.0.0.1:47804, which
+        // browsers treat as secure, so it can be tested without accepting the certificate.
+        Web.WebServer.DevLoopbackHttp = args.Contains("--web-http");
 
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayContext());

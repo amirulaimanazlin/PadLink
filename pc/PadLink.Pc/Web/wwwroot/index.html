@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#7E4AFC">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PadLink">
+<title>PadLink</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- Before a session: pairing, connecting, errors. -->
+<section id="start" class="screen">
+  <div class="start-card">
+    <img src="/icon.png" alt="" class="logo">
+    <h1>PadLink</h1>
+    <p id="start-text">Connecting…</p>
+
+    <div id="pair-intro" hidden>
+      <p class="muted">Use this phone as a trackpad, keyboard and remote for <b class="pc-name">this PC</b>.
+        Pair it once; after that it connects by itself.</p>
+      <button id="pair-button" class="primary">Pair with this PC</button>
+    </div>
+
+    <form id="code-form" hidden autocomplete="off">
+      <p>Enter the 6-digit code shown on your PC.</p>
+      <input id="code-input" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="000000" aria-label="Pairing code">
+      <p id="code-error" class="error" hidden></p>
+      <div class="row">
+        <button type="button" id="code-cancel">Cancel</button>
+        <button type="submit" id="code-submit" class="primary" disabled>Pair</button>
+      </div>
+    </form>
+
+    <button id="retry-button" class="primary" hidden>Try again</button>
+  </div>
+</section>
+
+<!-- The remote itself. -->
+<section id="main" class="screen" hidden>
+  <header class="topbar">
+    <span class="dot" id="conn-dot"></span>
+    <div class="title">
+      <div class="pc-name">PC</div>
+      <div class="sub" id="active-app"></div>
+    </div>
+    <button class="icon-button" id="kbd-close" hidden aria-label="Hide keyboard" data-icon="keyboard_hide"></button>
+    <button class="icon-button" id="menu-button" aria-label="Settings" data-icon="more"></button>
+  </header>
+  <div id="banner" class="banner" hidden></div>
+
+  <div class="panes">
+    <div class="pane" data-pane="trackpad">
+      <div id="pad" class="pad"><span class="pad-hint">Slide to move · tap to click<br>two fingers: scroll · two-finger tap: right click<br>tap, then slide: drag</span></div>
+      <div class="mouse-buttons" id="mouse-buttons">
+        <button data-button="left">Left</button>
+        <button data-button="middle" class="narrow" aria-label="Middle"></button>
+        <button data-button="right">Right</button>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="media" hidden>
+      <div class="now-playing">
+        <div class="np-icon" data-icon="music"></div>
+        <div class="np-title" id="np-title">Nothing playing</div>
+        <div class="np-artist" id="np-artist"></div>
+      </div>
+      <div class="transport">
+        <button class="round" data-media="previous" aria-label="Previous" data-icon="previous"></button>
+        <button class="round big" data-media="playpause" aria-label="Play or pause" data-icon="play" id="play-button"></button>
+        <button class="round" data-media="next" aria-label="Next" data-icon="next"></button>
+      </div>
+      <div class="volume">
+        <button class="icon-button" data-media="mute" aria-label="Mute" data-icon="volume_off" id="mute-button"></button>
+        <input type="range" id="volume" min="0" max="100" value="50" aria-label="Volume">
+        <span id="volume-value" class="volume-value">–</span>
+      </div>
+      <div class="row">
+        <button data-media="volumedown" data-icon="volume_down" aria-label="Volume down"></button>
+        <button data-media="volumeup" data-icon="volume_up" aria-label="Volume up"></button>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="slides" hidden>
+      <div class="grid4">
+        <button data-key="f5">Start</button>
+        <button data-key="f5" data-mods="shift">From here</button>
+        <button data-key="b">Black</button>
+        <button data-key="escape">End</button>
+      </div>
+      <div class="slide-nav">
+        <button data-key="pageup">‹ Back</button>
+        <button data-key="pagedown" class="primary">Next ›</button>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="power" hidden>
+      <div class="power-grid">
+        <button data-power="lock" data-icon="lock">Lock</button>
+        <button data-power="sleep">Sleep</button>
+        <button data-power="screenoff">Screen off</button>
+        <button data-power="signout" data-confirm="Sign out of Windows?">Sign out</button>
+        <button data-power="restart" data-confirm="Restart the PC?">Restart</button>
+        <button data-power="shutdown" data-confirm="Shut down the PC?" class="danger">Shut down</button>
+      </div>
+      <p class="muted center">Sign out, restart and shut down let apps ask about unsaved work first.</p>
+    </div>
+  </div>
+
+  <!-- Shown above the phone's keyboard while it's open. -->
+  <div id="keybar" class="keybar" hidden>
+    <div class="mods">
+      <button data-mod="ctrl">Ctrl</button>
+      <button data-mod="alt">Alt</button>
+      <button data-mod="shift">Shift</button>
+      <button data-mod="win">Win</button>
+    </div>
+    <div class="keys">
+      <button data-key="escape">Esc</button>
+      <button data-key="tab">Tab</button>
+      <button data-key="left">←</button>
+      <button data-key="up">↑</button>
+      <button data-key="down">↓</button>
+      <button data-key="right">→</button>
+      <button data-key="backspace">⌫</button>
+      <button data-key="delete">Del</button>
+      <button data-key="enter">Enter</button>
+      <button data-key="home">Home</button>
+      <button data-key="end">End</button>
+      <button data-key="pageup">PgUp</button>
+      <button data-key="pagedown">PgDn</button>
+      <button data-key="f1">F1</button><button data-key="f2">F2</button><button data-key="f3">F3</button>
+      <button data-key="f4">F4</button><button data-key="f5">F5</button><button data-key="f6">F6</button>
+      <button data-key="f7">F7</button><button data-key="f8">F8</button><button data-key="f9">F9</button>
+      <button data-key="f10">F10</button><button data-key="f11">F11</button><button data-key="f12">F12</button>
+    </div>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="trackpad" class="active"><i data-icon="mouse"></i>Trackpad</button>
+    <button data-tab="keyboard"><i data-icon="keyboard"></i>Keyboard</button>
+    <button data-tab="media"><i data-icon="music"></i>Media</button>
+    <button data-tab="slides"><i data-icon="slides"></i>Slides</button>
+    <button data-tab="power"><i data-icon="power"></i>Power</button>
+  </nav>
+
+  <!-- Receives the phone keyboard's typing; never shown. -->
+  <textarea id="kbd" class="kbd-capture" autocapitalize="sentences" autocomplete="off" spellcheck="true" aria-label="Keyboard"></textarea>
+</section>
+
+<!-- Settings sheet. -->
+<div id="sheet-backdrop" class="backdrop" hidden>
+  <div class="sheet" role="dialog" aria-label="Settings">
+    <h2>Settings</h2>
+    <label class="setting">Pointer speed
+      <input type="range" id="set-speed" min="0.5" max="3" step="0.1">
+    </label>
+    <label class="setting">Scroll speed
+      <input type="range" id="set-scroll" min="0.3" max="3" step="0.1">
+    </label>
+    <label class="setting check"><input type="checkbox" id="set-natural"> Natural scrolling (content follows your fingers)</label>
+    <label class="setting check"><input type="checkbox" id="set-vibrate"> Vibrate on click</label>
+    <div class="row">
+      <button id="unpair-button" class="danger">Unpair this browser</button>
+      <button id="sheet-close" class="primary">Done</button>
+    </div>
+    <p class="muted small">PadLink web · served by the PadLink app on your PC, over your Wi-Fi only.</p>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

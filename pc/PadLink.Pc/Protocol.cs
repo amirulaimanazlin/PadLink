@@ -9,6 +9,7 @@ internal static class Protocol
     public const int BeaconPort = 47800;   // phone listens
     public const int ProbePort = 47801;    // PC listens
     public const int ControlPort = 47802;  // TCP: pairing + encrypted session
+    public const int WebPort = 47803;      // HTTPS: the web version, and its WebSocket at /ws
 
     public const int MaxFrame = 64 * 1024;
 

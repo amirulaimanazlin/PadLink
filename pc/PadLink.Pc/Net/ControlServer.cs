@@ -43,27 +43,31 @@ internal sealed class PairingPrompt
 internal sealed class ConnectedPhone
 {
     private readonly SecureChannel _channel;
-    private readonly TcpClient _client;
+    private readonly IFrameTransport _transport;
 
-    public ConnectedPhone(string id, string name, SecureChannel channel, TcpClient client)
+    public ConnectedPhone(string id, string name, SecureChannel channel, IFrameTransport transport, bool isBrowser)
     {
         Id = id;
         Name = name;
         _channel = channel;
-        _client = client;
+        _transport = transport;
+        IsBrowser = isBrowser;
     }
 
     public string Id { get; }
     public string Name { get; }
+    /// <summary>Connected through the web version rather than the Android app.</summary>
+    public bool IsBrowser { get; }
 
     public Task SendAsync(object message, CancellationToken ct = default) => _channel.SendJsonAsync(message, ct);
 
-    public void Close() => _client.Close();
+    public void Close() => _transport.Dispose();
 }
 
 /// <summary>
 /// TCP server on <see cref="Protocol.ControlPort"/>: handles pairing requests and
 /// authenticated sessions from paired phones. See docs/PROTOCOL.md, "Step 2".
+/// The web version's connections come in through <see cref="HandleAsync"/> from <see cref="Web.WebServer"/>.
 /// </summary>
 internal sealed class ControlServer : IDisposable
 {
@@ -145,27 +149,26 @@ internal sealed class ControlServer : IDisposable
             {
                 continue;
             }
-            _ = HandleClientAsync(client, ct);
+            _ = HandleAsync(new TcpFrameTransport(client), isBrowser: false, ct);
         }
     }
 
-    private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
+    /// <summary>Runs one connection (a pairing or a session) to its end, then closes it.</summary>
+    public async Task HandleAsync(IFrameTransport transport, bool isBrowser, CancellationToken ct)
     {
-        var remote = client.Client.RemoteEndPoint?.ToString() ?? "?";
-        using (client)
+        var remote = transport.Remote;
+        using (transport)
         {
             try
             {
-                client.NoDelay = true;
-                var stream = client.GetStream();
-                var first = await ReadJsonWithTimeoutAsync(stream, Protocol.HandshakeTimeout, ct);
+                var first = await ReadJsonWithTimeoutAsync(transport, Protocol.HandshakeTimeout, ct);
                 switch (Json.Type(first))
                 {
                     case "pair_start":
-                        await PairAsync(stream, first, remote, ct);
+                        await PairAsync(transport, first, remote, ct);
                         break;
                     case "hello":
-                        await RunSessionAsync(client, stream, first, remote, ct);
+                        await RunSessionAsync(transport, first, remote, isBrowser, ct);
                         break;
                     default:
                         Log.Write($"{remote}: unexpected first message '{Json.Type(first)}'");
@@ -183,20 +186,20 @@ internal sealed class ControlServer : IDisposable
         }
     }
 
-    private static async Task<JsonElement> ReadJsonWithTimeoutAsync(Stream stream, TimeSpan timeout, CancellationToken ct)
+    private static async Task<JsonElement> ReadJsonWithTimeoutAsync(IFrameTransport stream, TimeSpan timeout, CancellationToken ct)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(timeout);
-        return await Framing.ReadJsonAsync(stream, timeoutCts.Token);
+        return await stream.ReadJsonAsync(timeoutCts.Token);
     }
 
     // ---------------------------------------------------------------- pairing
 
-    private async Task PairAsync(Stream stream, JsonElement start, string remote, CancellationToken ct)
+    private async Task PairAsync(IFrameTransport stream, JsonElement start, string remote, CancellationToken ct)
     {
         if (Interlocked.Exchange(ref _pairingBusy, 1) == 1)
         {
-            await Framing.WriteJsonAsync(stream, new { type = "pair_failed", reason = "busy" }, ct);
+            await stream.WriteJsonAsync(new { type = "pair_failed", reason = "busy" }, ct);
             return;
         }
 
@@ -212,7 +215,7 @@ internal sealed class ControlServer : IDisposable
             using var ecdh = CryptoUtil.NewKeyPair();
             var pcPub = CryptoUtil.ExportPublic(ecdh);
             var pcNonce = RandomNumberGenerator.GetBytes(CryptoUtil.NonceLength);
-            await Framing.WriteJsonAsync(stream, new
+            await stream.WriteJsonAsync(new
             {
                 type = "pair_pc_key",
                 pcId = _identity.Id,
@@ -240,7 +243,7 @@ internal sealed class ControlServer : IDisposable
             JsonElement confirm;
             try
             {
-                confirm = await Framing.ReadJsonAsync(stream, promptCts.Token);
+                confirm = await stream.ReadJsonAsync(promptCts.Token);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
@@ -264,7 +267,7 @@ internal sealed class ControlServer : IDisposable
             }
 
             _store.Save(phoneId, phoneName, pairKey);
-            await Framing.WriteJsonAsync(stream, new
+            await stream.WriteJsonAsync(new
             {
                 type = "pair_ok",
                 mac = Json.B64(CryptoUtil.Hmac(pairKey, CryptoUtil.Utf8("pc-confirm"), transcript)),
@@ -279,19 +282,19 @@ internal sealed class ControlServer : IDisposable
         }
     }
 
-    private static async Task TrySendAsync(Stream stream, object message)
+    private static async Task TrySendAsync(IFrameTransport stream, object message)
     {
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await Framing.WriteJsonAsync(stream, message, cts.Token);
+            await stream.WriteJsonAsync(message, cts.Token);
         }
         catch (Exception) { }
     }
 
     // ---------------------------------------------------------------- session
 
-    private async Task RunSessionAsync(TcpClient client, Stream stream, JsonElement hello, string remote, CancellationToken ct)
+    private async Task RunSessionAsync(IFrameTransport stream, JsonElement hello, string remote, bool isBrowser, CancellationToken ct)
     {
         var phoneId = Json.Str(hello, "deviceId", 64);
         var nP = Json.Bytes(hello, "nonce", CryptoUtil.NonceLength);
@@ -300,12 +303,12 @@ internal sealed class ControlServer : IDisposable
         if (pairKey is null)
         {
             Log.Write($"{remote}: hello from an unpaired phone");
-            await Framing.WriteJsonAsync(stream, new { type = "error", code = "not_paired" }, ct);
+            await stream.WriteJsonAsync(new { type = "error", code = "not_paired" }, ct);
             return;
         }
 
         var nC = RandomNumberGenerator.GetBytes(CryptoUtil.NonceLength);
-        await Framing.WriteJsonAsync(stream, new
+        await stream.WriteJsonAsync(new
         {
             type = "challenge",
             pcId = _identity.Id,
@@ -324,7 +327,7 @@ internal sealed class ControlServer : IDisposable
 
         var okm = CryptoUtil.Hkdf(pairKey, CryptoUtil.Concat(nP, nC), "padlink session v1", 64);
         using var channel = new SecureChannel(stream, sendKey: okm[32..64], receiveKey: okm[..32]);
-        var phone = new ConnectedPhone(phoneId, _store.NameOf(phoneId) ?? "Phone", channel, client);
+        var phone = new ConnectedPhone(phoneId, _store.NameOf(phoneId) ?? "Phone", channel, stream, isBrowser);
 
         // One session per phone: a reconnect replaces the old one.
         if (_sessions.TryGetValue(phoneId, out var previous)) previous.Close();

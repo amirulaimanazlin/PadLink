@@ -37,6 +37,8 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
 - [x] **Step 10 — Settings:** the gear in the top bar sets pointer speed, scroll speed, natural or
       classic scrolling, left-handed layout and the volume buttons. On the PC, the tray menu has
       "Start with Windows" and "Allow power controls from phones".
+- [x] **Web version:** any phone (iPhone too) can use PadLink from its browser, with no app to
+      install. The PC app serves the page itself; see [Use it from a browser](#use-it-from-a-browser).
 
 ## Install
 
@@ -49,6 +51,24 @@ Use your Android phone as a trackpad, keyboard and remote for your Windows PC ov
    to your user's Programs folder, adds a Start menu shortcut and starts PadLink at every sign-in.
    Allow it on **Private networks** if Windows Firewall asks.
 3. Same Wi-Fi on both, open PadLink on the phone, tap your PC and enter the 6-digit code it shows.
+
+### Use it from a browser
+
+No app needed, so it works on iPhones and on phones that can't install the APK.
+
+1. On the PC, right-click PadLink's tray icon → **Use from a phone's browser…**. A QR code appears.
+2. Scan it with the phone's camera. It opens `https://<the PC's IP>:47803/`, a page served by the
+   PadLink app on your PC over your Wi-Fi. Nothing goes through the internet.
+3. The first time, the browser warns that the connection isn't private. That's expected: PadLink
+   makes its own certificate, which browsers don't know. Tap **Advanced → Proceed**.
+4. Tap **Pair with this PC** and type the code the PC shows. Next time it connects by itself.
+5. Optional: the browser's **Add to Home screen** gives the page a PadLink icon.
+
+It has the trackpad, keyboard (with Ctrl/Alt/Shift/Win and the special keys), media with volume,
+slides and power, using the same pairing and encryption as the app. It works only on the same
+Wi-Fi and while PadLink runs on the PC, and it updates together with the PC app. Browsers can't
+search the network, so it knows the PC by its IP: if the PC's IP changes, scan the QR code again
+and pair once more. The Android app still has more (apps, browser remote, clipboard, volume buttons).
 
 ### Virus scan
 
@@ -80,7 +100,12 @@ Data lives in `%APPDATA%\PadLink\`: `device.json` (this PC's ID), `paired.json`
 (paired phones; keys encrypted with Windows DPAPI) and `log.txt`.
 
 Development only: `PadLink.exe --allow-multiple` lets a new build run next to an old one, and
-`--dry-run-input` logs mouse/keyboard input to `log.txt` instead of performing it.
+`--dry-run-input` logs mouse/keyboard input to `log.txt` instead of performing it, and
+`--web-http` also serves the web version as plain HTTP on `http://127.0.0.1:47804/` (this PC only),
+which browsers treat as secure, so it can be tried without the certificate warning.
+
+The web version's page is in `pc\PadLink.Pc\Web\wwwroot` and is built into the exe. Its
+certificate is kept in `%APPDATA%\PadLink\web-cert.bin` (encrypted with DPAPI).
 
 The first run may show a Windows Firewall prompt: allow **Private networks**, or your
 phone won't be able to connect.

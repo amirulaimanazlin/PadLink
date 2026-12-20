@@ -1,0 +1,14 @@
+{
+  "name": "PadLink",
+  "short_name": "PadLink",
+  "description": "Use your phone as a trackpad, keyboard and remote for your PC.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#7E4AFC",
+  "theme_color": "#7E4AFC",
+  "icons": [
+    { "src": "/icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }
+  ]
+}

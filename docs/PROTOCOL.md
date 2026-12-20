@@ -247,3 +247,22 @@ Both ways, only on request.
   Left/Right buttons swapped), volume buttons control the PC.
 - PC (tray menu): **Start with Windows** writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\PadLink`
   (this user only, no admin needed); **Allow power controls from phones**.
+
+## Web version (HTTPS 47803)
+
+The PC app also serves a browser client (`pc/PadLink.Pc/Web/wwwroot`, built into the exe) on
+**HTTPS port 47803**, opened from a QR code in the tray menu ("Use from a phone's browser…").
+
+- `GET /` and its files: the page. `Cache-Control: no-cache`, so it always matches the PC app's
+  version. A strict Content-Security-Policy allows only the page's own files and its WebSocket.
+- `GET /ws` (WebSocket): **the same protocol as TCP 47802** (pairing, then hello / challenge / auth
+  and the encrypted session), with **one binary WebSocket message per frame** instead of the 4-byte
+  length prefix. Upgrades are refused unless `Origin` is the page itself, so other sites open in the
+  phone's browser can't reach the PC.
+- HTTPS is needed because browsers only offer WebCrypto (and the clipboard) on secure pages. The
+  certificate is self-signed (ECDSA P-256, 10 years, named after the PC and its IPs), made once and
+  kept in `%APPDATA%\PadLink\web-cert.bin`, encrypted with DPAPI. The browser warns about it once.
+  The pairing code still protects against a man in the middle, as in the app.
+- The browser keeps its device id (`web-` + 32 hex), the PC's id and the pairing key in
+  `localStorage` for that address. It sends `ping` every 2 s and reconnects when the page is shown again.
+- Development: `--web-http` also serves it as plain HTTP on 127.0.0.1:47804 only.

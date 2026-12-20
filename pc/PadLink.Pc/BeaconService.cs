@@ -160,6 +160,35 @@ internal sealed class BeaconService : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// This PC's IPv4 addresses for phones on the same network: adapters with a default gateway
+    /// (the real Wi-Fi / Ethernet) first, virtual adapters (Hyper-V, WSL, VPNs without one) last.
+    /// </summary>
+    internal static List<IPAddress> GetLanIPv4()
+    {
+        var withGateway = new List<IPAddress>();
+        var others = new List<IPAddress>();
+        NetworkInterface[] interfaces;
+        try { interfaces = NetworkInterface.GetAllNetworkInterfaces(); }
+        catch (NetworkInformationException) { return []; }
+
+        foreach (var nic in interfaces)
+        {
+            if (nic.OperationalStatus != OperationalStatus.Up) continue;
+            if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+            var props = nic.GetIPProperties();
+            bool gateway = props.GatewayAddresses.Any(g =>
+                g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+            foreach (var ua in props.UnicastAddresses)
+            {
+                if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                if (ua.Address.GetAddressBytes() is [169, 254, ..]) continue; // no DHCP answer
+                (gateway ? withGateway : others).Add(ua.Address);
+            }
+        }
+        return withGateway.Concat(others).Distinct().ToList();
+    }
+
     /// <summary>IPv4 addresses of adapters that are up (not loopback/tunnel).</summary>
     internal static IEnumerable<(IPAddress Address, IPAddress Mask)> GetLocalIPv4()
     {

@@ -9,17 +9,20 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>PadLink</AssemblyName>
     <RootNamespace>PadLink.Pc</RootNamespace>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <ApplicationIcon>Assets\PadLink.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- The mouse shape (white on transparent); the tray icon is tinted from it. Made by tools\make-icons.ps1. -->
     <EmbeddedResource Include="Assets\logo-mask.png" LogicalName="PadLink.logo-mask.png" />
+    <!-- The web version's page, served by Web\WebServer.cs. -->
+    <EmbeddedResource Include="Web\wwwroot\*" LogicalName="PadLink.web.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- DPAPI: encrypts stored pairing keys to the current Windows user. -->
+    <PackageReference Include="QRCoder" Version="1.10.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 

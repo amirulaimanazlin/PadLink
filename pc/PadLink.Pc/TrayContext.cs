@@ -13,6 +13,8 @@ internal sealed class TrayContext : ApplicationContext
     private readonly BeaconService _beacon;
     private readonly ControlServer _server;
     private readonly Media.MediaHandler _media;
+    private readonly Web.WebServer _web;
+    private Web.WebLinkForm? _webLinkForm;
     private Updater? _updater;
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _statusItem;
@@ -66,6 +68,10 @@ internal sealed class TrayContext : ApplicationContext
         _ = new Apps.AppSwitcher(_server);
         _ = new Clipboard.ClipboardHandler(_server, OnUi);
 
+        // The web version: the same controls in a phone's browser, served from this PC.
+        _web = new Web.WebServer(_server);
+        _web.Error += msg => OnUi(() => ShowBalloon(msg, ToolTipIcon.Warning));
+
         _statusItem = new ToolStripMenuItem { Enabled = false };
         _connectedItem = new ToolStripMenuItem { Enabled = false };
         _addressesItem = new ToolStripMenuItem { Enabled = false };
@@ -78,6 +84,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_connectedItem);
         menu.Items.Add(_addressesItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Use from a phone's browser…", null, (_, _) => ShowWebLink()));
         menu.Items.Add(_pairedMenu);
         menu.Items.Add(_toggleItem);
         var powerItem = new ToolStripMenuItem("Allow power controls from phones")
@@ -121,6 +128,7 @@ internal sealed class TrayContext : ApplicationContext
         _tray = new NotifyIcon { ContextMenuStrip = menu, Visible = true };
 
         _server.Start();
+        _web.Start();
         _beacon.Start();
         RefreshState();
         RefreshAddresses();
@@ -136,6 +144,23 @@ internal sealed class TrayContext : ApplicationContext
         var form = new PairingForm(prompt);
         form.FormClosed += (_, _) => form.Dispose();
         form.Show();
+    }
+
+    private void ShowWebLink()
+    {
+        if (_webLinkForm is { IsDisposed: false })
+        {
+            _webLinkForm.Activate();
+            return;
+        }
+        if (!_web.IsRunning) _web.Start(); // e.g. the port was busy at startup
+        _webLinkForm = new Web.WebLinkForm(Web.WebServer.Urls());
+        _webLinkForm.FormClosed += (_, _) =>
+        {
+            _webLinkForm?.Dispose();
+            _webLinkForm = null;
+        };
+        _webLinkForm.Show();
     }
 
     private void ToggleBroadcast()
@@ -204,6 +229,7 @@ internal sealed class TrayContext : ApplicationContext
         _beacon.Dispose();
         _media.Dispose();
         _updater?.Dispose();
+        _web.Dispose();
         _server.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
