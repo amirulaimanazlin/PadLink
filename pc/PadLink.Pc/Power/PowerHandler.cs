@@ -38,7 +38,7 @@ internal sealed class PowerHandler
         Perform(action);
     }
 
-    private static void Perform(string action)
+    internal static void Perform(string action)
     {
         if (NativeInput.DryRun)
         {

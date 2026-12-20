@@ -58,6 +58,8 @@ internal sealed class ConnectedPhone
     public string Name { get; }
     /// <summary>Connected through the web version rather than the Android app.</summary>
     public bool IsBrowser { get; }
+    /// <summary>The phone ended the session on purpose ("bye"), rather than the connection being lost.</summary>
+    public bool SaidBye { get; set; }
 
     public Task SendAsync(object message, CancellationToken ct = default) => _channel.SendJsonAsync(message, ct);
 
@@ -369,6 +371,7 @@ internal sealed class ControlServer : IDisposable
                         await channel.SendJsonAsync(new { type = "pong", id }, ct);
                         break;
                     case "bye":
+                        phone.SaidBye = true;
                         return;
                     default:
                         MessageReceived?.Invoke(phone, message);

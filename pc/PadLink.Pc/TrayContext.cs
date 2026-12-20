@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using PadLink.Pc.Net;
@@ -15,6 +16,9 @@ internal sealed class TrayContext : ApplicationContext
     private readonly Media.MediaHandler _media;
     private readonly Media.AudioBridge _audio;
     private readonly Web.WebServer _web;
+    private readonly Transfers.FileTransfer _files;
+    private readonly CancellationTokenSource _stopping = new();
+    private string? _revealPath; // the file the last balloon is about: clicking it shows the file
     private Web.WebLinkForm? _webLinkForm;
     private Updater? _updater;
     private readonly NotifyIcon _tray;
@@ -73,6 +77,8 @@ internal sealed class TrayContext : ApplicationContext
         _ = new Apps.AppSwitcher(_server);
         _ = new Apps.DiscordControl(_server);
         _ = new Clipboard.ClipboardHandler(_server, OnUi);
+        _files = new Transfers.FileTransfer(_server, OnUi, (message, path) => OnUi(() => Notify(message, path)));
+        _ = new Power.AwayAction(_server, _settings, OnUi);
 
         // The web version: the same controls in a phone's browser, served from this PC.
         _web = new Web.WebServer(_server);
@@ -90,6 +96,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_connectedItem);
         menu.Items.Add(_addressesItem);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Send files to my phone…", null, (_, _) => PickFilesToSend()));
+        menu.Items.Add(new ToolStripMenuItem("Ring my phone", null, (_, _) => RingPhone()));
         menu.Items.Add(new ToolStripMenuItem("Use from a phone's browser…", null, (_, _) => ShowWebLink()));
         var cableItem = new ToolStripMenuItem("Set up the phone as a microphone…", null, (_, _) => OfferCable(null, asked: true));
         menu.Opening += (_, _) =>
@@ -123,6 +131,19 @@ internal sealed class TrayContext : ApplicationContext
             if (StartWithWindows.Set(!startupItem.Checked)) startupItem.Checked = StartWithWindows.IsOn;
         };
         menu.Items.Add(startupItem);
+        var sendToItem = new ToolStripMenuItem("Show \"Send to phone\" in Explorer")
+        {
+            Checked = _settings.SendToMenu,
+            CheckOnClick = true,
+            ToolTipText = "Right-click files, Send to, Phone (PadLink)",
+        };
+        sendToItem.CheckedChanged += (_, _) =>
+        {
+            _settings.SendToMenu = sendToItem.Checked;
+            _settings.Save();
+            Transfers.SendToPhone.SetShortcut(sendToItem.Checked);
+        };
+        menu.Items.Add(sendToItem);
         menu.Items.Add(new ToolStripSeparator());
         var updateItem = new ToolStripMenuItem($"Version {Updater.Current} — check for updates");
         updateItem.Click += (_, _) => _ = _updater?.CheckAsync(manual: true);
@@ -140,6 +161,12 @@ internal sealed class TrayContext : ApplicationContext
         };
 
         _tray = new NotifyIcon { ContextMenuStrip = menu, Visible = true };
+        _tray.BalloonTipClicked += (_, _) => RevealLast();
+        _tray.BalloonTipClosed += (_, _) => _revealPath = null;
+
+        // Explorer's "Send to" menu (installed copy only; dev builds would point it at themselves).
+        if (Updater.Enabled) Transfers.SendToPhone.SetShortcut(_settings.SendToMenu);
+        _ = Transfers.SendToPhone.ListenAsync(paths => _files.SendFilesAsync(paths), _stopping.Token);
 
         _server.Start();
         _web.Start();
@@ -294,11 +321,62 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
-    private void ShowBalloon(string message, ToolTipIcon icon) =>
+    private void ShowBalloon(string message, ToolTipIcon icon)
+    {
+        _revealPath = null;
         _tray.ShowBalloonTip(4000, "PadLink", message, icon);
+    }
+
+    /// <summary>A pop-up; clicking it shows <paramref name="reveal"/> in Explorer, if given.</summary>
+    private void Notify(string message, string? reveal)
+    {
+        _tray.ShowBalloonTip(5000, "PadLink", message, ToolTipIcon.Info);
+        _revealPath = reveal;
+    }
+
+    private void RevealLast()
+    {
+        var path = _revealPath;
+        _revealPath = null;
+        if (path is null || !File.Exists(path)) return;
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = false })?.Dispose(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Write($"Couldn't open Explorer: {ex.Message}"); }
+    }
+
+    private void PickFilesToSend()
+    {
+        if (!_server.Connected.Any(p => !p.IsBrowser))
+        {
+            ShowBalloon("No phone is connected. Open PadLink on your phone first.", ToolTipIcon.Info);
+            return;
+        }
+        using var dialog = new OpenFileDialog { Title = "Send files to my phone", Multiselect = true };
+        if (dialog.ShowDialog() == DialogResult.OK) _ = _files.SendFilesAsync(dialog.FileNames);
+    }
+
+    private void RingPhone()
+    {
+        var phones = _server.Connected.Where(p => !p.IsBrowser).ToList();
+        if (phones.Count == 0)
+        {
+            ShowBalloon("No phone is connected, so PadLink can't ring it. Phones stay connected in the background when that's on in their Settings.", ToolTipIcon.Info);
+            return;
+        }
+        foreach (var phone in phones)
+        {
+            Log.Write($"Ringing '{phone.Name}'");
+            _ = Task.Run(async () =>
+            {
+                try { await phone.SendAsync(new { type = "ring" }); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Write($"Couldn't ring: {ex.Message}"); }
+            });
+        }
+        ShowBalloon(phones.Count == 1 ? $"Ringing {phones[0].Name}…" : "Ringing your phones…", ToolTipIcon.Info);
+    }
 
     protected override void ExitThreadCore()
     {
+        _stopping.Cancel();
         _beacon.Dispose();
         _media.Dispose();
         _updater?.Dispose();

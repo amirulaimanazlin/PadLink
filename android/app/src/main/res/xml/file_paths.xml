@@ -4,4 +4,6 @@
     <cache-path name="clipboard" path="clipboard/" />
     <!-- Downloaded updates, handed to Android's installer. -->
     <cache-path name="updates" path="updates/" />
+    <!-- Files from the PC on Android 8 and 9 (newer phones use Downloads/PadLink). -->
+    <external-files-path name="received" path="Download/PadLink/" />
 </paths>

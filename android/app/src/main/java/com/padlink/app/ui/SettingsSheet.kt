@@ -36,6 +36,8 @@ fun SettingsSheet(
     onVolumeKeys: (Boolean) -> Unit,
     tabs: TabLayout,
     onTabs: (TabLayout) -> Unit,
+    companion: com.padlink.app.CompanionSettings,
+    onCompanion: (com.padlink.app.CompanionSettings) -> Unit,
     updates: @Composable () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -74,6 +76,8 @@ fun SettingsSheet(
             }
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             TabLayoutSection(tabs, onTabs)
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            CompanionSection(companion, onCompanion)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             updates()
             Text(

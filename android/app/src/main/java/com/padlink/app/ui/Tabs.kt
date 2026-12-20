@@ -24,7 +24,7 @@ enum class NavItem(val id: String, val label: String, val icon: ImageVector) {
     Mouse("mouse", "Mouse", PadIcons.Mouse),
     Keys("keys", "Keys", PadIcons.Keyboard),
     Media("media", "Media", PadIcons.MusicNote),
-    Discord("discord", "Discord", PadIcons.HeadsetMic),
+    Discord("discord", "Discord", PadIcons.DiscordLogo),
     Slides("slides", "Slides", PadIcons.Slideshow),
     Apps("apps", "Apps", PadIcons.Apps),
     Power("power", "Power", PadIcons.Power),

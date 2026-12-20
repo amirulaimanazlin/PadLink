@@ -26,7 +26,7 @@ internal sealed class DiscordControl
     public DiscordControl(ControlServer server)
     {
         _server = server;
-        // The phone shows its Discord tab only while Discord runs here: say so on connect and on change.
+        // The phone shows its Discord tab only while Discord's window is open: say so on connect and on change.
         server.PhoneConnected += phone => _ = SendStatusAsync(phone, IsRunning());
         _watch = new System.Threading.Timer(_ => Watch(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
         server.MessageReceived += (phone, message) =>
@@ -65,16 +65,11 @@ internal sealed class DiscordControl
         catch (Exception ex) when (ex is not OutOfMemoryException) { /* session ending */ }
     }
 
+    /// <summary>Discord's window is open (on screen or minimised), not just running in the tray.</summary>
     private static bool IsRunning()
     {
-        foreach (var name in ProcessNames)
-        {
-            var found = Process.GetProcessesByName(name);
-            bool any = found.Length > 0;
-            foreach (var p in found) p.Dispose();
-            if (any) return true;
-        }
-        return false;
+        var window = FindWindow(out _);
+        return window != IntPtr.Zero && IsWindowVisible(window);
     }
 
     /// <summary>Does it; returns what went wrong for the phone to show, or null.</summary>

@@ -8,6 +8,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -112,8 +114,8 @@ fun ColumnScope.MediaPanel(
     ) {
       // The cover, blurred, behind the whole page (blur needs Android 12+; older phones get it dimmed).
       if (cover != null) {
-        Image(cover, null, Modifier.matchParentSize().blur(60.dp), contentScale = ContentScale.Crop, alpha = 0.9f)
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(page.copy(alpha = 0.45f), page.copy(alpha = 0.7f), page.copy(alpha = 0.92f)))))
+        Image(cover, null, Modifier.matchParentSize().blur(22.dp), contentScale = ContentScale.Crop)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(page.copy(alpha = 0.2f), page.copy(alpha = 0.45f), page.copy(alpha = 0.85f)))))
       }
       Column(
         Modifier.fillMaxSize().padding(horizontal = 12.dp).verticalScroll(rememberScrollState()),
@@ -186,10 +188,29 @@ private fun NowPlayingCard(
         return
     }
 
+    // Long videos and streams (10 min+) the player can seek in get 10 s back / ahead.
+    val canSkip = player != null && player.canSeek && np.durationMs >= SKIP_FROM_MS && np.positionMs >= 0
+    fun skip(deltaMs: Long) {
+        if (player == null) return
+        val target = (np.positionAt(SystemClock.elapsedRealtime()) + deltaMs).coerceIn(0, np.durationMs)
+        send(InputEvent.MediaSeek(player.id, target))
+    }
+    // Double-tap the cover's left or right half: 10 s back / ahead, or the previous / next track.
+    var flash by remember { mutableStateOf<Pair<Boolean, Long>?>(null) } // (forward, when)
+    LaunchedEffect(flash) { if (flash != null) { delay(600); flash = null } }
+    fun doubleTap(forward: Boolean) {
+        if (canSkip) skip(if (forward) SKIP_MS else -SKIP_MS)
+        else control(if (forward) MediaAction.Next else MediaAction.Previous)
+        flash = forward to SystemClock.elapsedRealtime()
+    }
+
     // The cover, square, with the title over a dark fade at its foot.
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(1f).clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer))),
+            .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer)))
+            .pointerInput(canSkip, player?.id) {
+                detectTapGestures(onDoubleTap = { offset -> doubleTap(forward = offset.x > size.width / 2) })
+            },
     ) {
         if (cover != null) {
             Image(cover, "Album cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -225,6 +246,21 @@ private fun NowPlayingCard(
                 )
             }
         }
+        flash?.let { (forward, _) ->
+            Box(
+                Modifier.fillMaxHeight().fillMaxWidth(0.5f).align(if (forward) Alignment.CenterEnd else Alignment.CenterStart)
+                    .background(Color.Black.copy(alpha = 0.28f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        if (canSkip) (if (forward) PadIcons.Forward else PadIcons.Replay) else (if (forward) PadIcons.SkipNext else PadIcons.SkipPrevious),
+                        null, Modifier.size(52.dp), tint = Color.White,
+                    )
+                    if (canSkip) Text(if (forward) "+10 s" else "−10 s", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -236,13 +272,6 @@ private fun NowPlayingCard(
         )
         Progress(np, player, send, dragToSeek)
 
-        // Long videos and streams (10 min+) the player can seek in get 10 s back / ahead.
-        val canSkip = player != null && player.canSeek && np.durationMs >= SKIP_FROM_MS && np.positionMs >= 0
-        fun skip(deltaMs: Long) {
-            if (player == null) return
-            val target = (np.positionAt(SystemClock.elapsedRealtime()) + deltaMs).coerceIn(0, np.durationMs)
-            send(InputEvent.MediaSeek(player.id, target))
-        }
         // Streams often can't skip tracks: leave the greyed-out buttons away then.
         val trackButtons = player == null || player.canPrevious || player.canNext
         val tint = MaterialTheme.colorScheme.onSurface

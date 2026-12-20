@@ -370,3 +370,20 @@ minimising Discord again). PadLink can't tell whether you're muted. PC → phone
 `{type:"discord_result", ok:false, message}`, shown on the phone. Mic and speakers are the PC's
 default devices (`audio_device_set`), which Discord follows while its devices are set to Default.
 
+
+## Sending files and links (1.6)
+
+Phone → PC, from Android's share menu:
+
+- `share_text {text}`: one http(s) link opens in the PC's browser, any other text goes on its clipboard. Reply: `share_done {action: "opened" | "copied"}`.
+- Files: `file_start {id, name, size}`, then `file_part {id, index, data}` (Base64, up to 36 000 bytes each, in order from 0), then `file_end {id}`; `file_cancel {id}` gives up. The PC saves to its Downloads folder and replies `file_saved {id, name}` or `file_failed {id, message}`.
+
+PC → phone (Explorer › Send to › Phone (PadLink), or the tray menu) uses the same `file_*` messages the other way; the phone saves to Downloads/PadLink and replies `file_saved`. Browsers get neither.
+
+## Ring my phone (1.6)
+
+PC → phone `ring {}`: the phone rings at alarm volume for up to 30 s, even on silent, until Stop.
+
+## When the phone leaves (1.6)
+
+Phone → PC `away_action {action: "none" | "lock" | "sleep" | "shutdown"}`, sent on every connection. If the connection drops without a `bye` and the phone hasn't come back within 30 s, the PC locks, or shows a 30 s countdown that can be cancelled and then sleeps or shuts down (locks instead if power controls are off). Drops while the PC itself sleeps or wakes don't count.

@@ -77,7 +77,7 @@ private enum class MediaSheet { Lyrics, Devices, MicSpeaker }
 private enum class Tab(val label: String, val icon: ImageVector) {
     Trackpad("Mouse", PadIcons.Mouse),
     Media("Media", PadIcons.MusicNote),
-    Discord("Discord", PadIcons.HeadsetMic),
+    Discord("Discord", PadIcons.DiscordLogo),
     Slides("Slides", PadIcons.Slideshow),
     Apps("Apps", PadIcons.Apps),
     Power("Power", PadIcons.Power),
@@ -106,6 +106,8 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
     val update by vm.updater.state.collectAsStateWithLifecycle()
     val tabs by vm.tabs.collectAsStateWithLifecycle()
     val discordChannels by vm.discordChannels.collectAsStateWithLifecycle()
+    val companion by vm.companion.collectAsStateWithLifecycle()
+    val transfers by vm.transfers.items.collectAsStateWithLifecycle()
     // A page that was just hidden in Settings: go back to the trackpad.
     // The Discord tab only while Discord is open on the PC.
     val pages = tabs.shown.filter { it != NavItem.Discord || status.discordRunning }
@@ -184,6 +186,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
             }
 
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                TransfersStrip(transfers, onOpen = vm.transfers::open, onDismiss = { vm.transfers.dismiss(it.id) })
                 when (tab) {
                     Tab.Trackpad -> TrackpadPanel(trackpad, keyboardOpen, { keyboardOpen = it }, { send(it) })
                     Tab.Media -> MediaPanel(
@@ -229,6 +232,7 @@ fun ConnectedScreen(state: ConnectionState.Connected, vm: MainViewModel) {
                 SettingsSheet(
                     trackpad, vm::setTrackpad, volumeKeys, vm::setVolumeKeysControlPc,
                     tabs = tabs, onTabs = vm::setTabs,
+                    companion = companion, onCompanion = vm::setCompanion,
                     updates = { UpdateSection(vm.updater.currentVersion, update, vm::checkForUpdates, vm::installUpdate) },
                     onDismiss = { settingsOpen = false },
                 )

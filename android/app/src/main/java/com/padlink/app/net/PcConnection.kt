@@ -84,6 +84,18 @@ class PcConnection(private val store: PairingStore, private val scope: Coroutine
         _status.value = _status.value.copy(notice = null)
     }
 
+    /**
+     * Messages the session doesn't handle itself (files, ring) go here first, on the connection's
+     * thread; return true if handled. Runs before [PcStatus.apply].
+     */
+    @Volatile var extraHandler: ((JSONObject) -> Boolean)? = null
+
+    /** Sends right away on the calling (background) thread, so big transfers go at the network's pace. */
+    fun sendNow(message: JSONObject) {
+        val ch = channel ?: throw IOException("Not connected")
+        ch.send(message)
+    }
+
     /** Queues mouse input for the connected PC. Dropped if there's no session. Safe from the UI thread. */
     fun send(event: InputEvent) {
         inputs?.trySend(event)
@@ -351,7 +363,7 @@ class PcConnection(private val store: PairingStore, private val scope: Coroutine
                         "clip_empty" -> _clipEvents.tryEmit(ClipEvent.PcClipboardEmpty)
                         "clip_saved" -> ClipKind.entries.firstOrNull { it.wire == message.optString("kind") }
                             ?.let { _clipEvents.tryEmit(ClipEvent.SavedOnPc(it)) }
-                        else -> _status.value.apply(message, SystemClock.elapsedRealtime())
+                        else -> if (extraHandler?.invoke(message) != true) _status.value.apply(message, SystemClock.elapsedRealtime())
                             ?.let { if (current === attempt) _status.value = it }
                     }
                 }

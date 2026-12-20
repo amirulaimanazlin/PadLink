@@ -20,9 +20,13 @@ import kotlinx.coroutines.launch
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
-    val store = PairingStore(app)
-    val discovery = DiscoveryClient(app)
-    val connection = PcConnection(store, viewModelScope)
+    private val padlink = app as PadLinkApp
+    val store: PairingStore = padlink.store
+    val discovery: DiscoveryClient = padlink.discovery
+    val connection: PcConnection = padlink.connection
+    val transfers = padlink.transfers
+    val companion = padlink.companion
+    fun setCompanion(value: CompanionSettings) = padlink.setCompanion(value)
     val updater = com.padlink.app.update.AppUpdater(app)
 
     fun checkForUpdates() { viewModelScope.launch { updater.check(manual = true) } }
@@ -33,6 +37,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var failedRetries = 0
 
     init {
+        padlink.liveViewModels++
         // 0. Look for a newer PadLink on GitHub at launch and every 6 hours while the app is open.
         viewModelScope.launch {
             while (true) {
@@ -193,7 +198,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        connection.disconnect()
+        // The connection outlives this screen while it stays connected in the background.
+        padlink.liveViewModels--
+        if (padlink.liveViewModels == 0 && !padlink.companion.value.stayConnected) connection.disconnect()
     }
 
     private companion object {

@@ -10,6 +10,8 @@ internal sealed class AppSettings
 
     /// <summary>Whether paired phones may lock, sleep, sign out, restart or shut down this PC.</summary>
     public bool AllowPowerControl { get; set; } = true;
+    /// <summary>Explorer's right-click "Send to › Phone (PadLink)".</summary>
+    public bool SendToMenu { get; set; } = true;
 
     /// <summary>Phones (by id) that have had their one-time "connected" notification.</summary>
     public List<string> NotifiedPhones { get; set; } = [];

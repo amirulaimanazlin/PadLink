@@ -16,6 +16,17 @@ internal static class Program
             catch (ArgumentException) { } // already gone
         }
 
+        // Explorer's "Send to › Phone (PadLink)": hand the files to the running PadLink and stop.
+        int sendAt = Array.IndexOf(args, "--send-to-phone");
+        if (sendAt >= 0)
+        {
+            var files = args.Skip(sendAt + 1).Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
+            if (files.Count > 0 && !Transfers.SendToPhone.TrySend(files))
+                MessageBox.Show("PadLink isn't running. Start PadLink, connect your phone, then try again.", "PadLink",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
         // Only one tray instance at a time (a second one would fight over the ports).
         // --allow-multiple is for development only: lets a new build run next to an old one.
         using var mutex = new Mutex(initiallyOwned: true, "PadLink.Pc.SingleInstance", out bool isFirst);
