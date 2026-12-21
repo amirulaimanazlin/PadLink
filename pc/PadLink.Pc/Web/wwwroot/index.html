@@ -39,82 +39,168 @@
       </div>
     </form>
 
-    <button id="retry-button" class="primary" hidden>Try again</button>
+    <button id="retry-button" class="primary" hidden>Connect</button>
   </div>
 </section>
 
 <!-- The remote itself. -->
 <section id="main" class="screen" hidden>
-  <header class="topbar">
-    <span class="dot" id="conn-dot"></span>
-    <div class="title">
-      <div class="pc-name">PC</div>
-      <div class="sub" id="active-app"></div>
-    </div>
-    <button class="icon-button" id="kbd-close" hidden aria-label="Hide keyboard" data-icon="keyboard_hide"></button>
-    <button class="icon-button" id="menu-button" aria-label="Settings" data-icon="more"></button>
-  </header>
   <div id="banner" class="banner" hidden></div>
+  <div id="transfers" class="transfers"></div>
 
   <div class="panes">
-    <div class="pane" data-pane="trackpad">
-      <div id="pad" class="pad"><span class="pad-hint">Slide to move · tap to click<br>two fingers: scroll · two-finger tap: right click<br>tap, then slide: drag</span></div>
+    <!-- Mouse: the pad with a scroll strip, and slim Left / Middle / Right buttons. -->
+    <div class="pane" data-pane="mouse">
+      <div class="mouse-area" id="mouse-area">
+        <div id="pad" class="pad" aria-label="Trackpad"><span class="pad-hint">Slide to move · tap to click<br>Hold still, or tap with two fingers: right-click<br>Two fingers slide: scroll · tap then slide: drag</span></div>
+        <div id="strip" class="strip" aria-label="Scroll strip"><i data-icon="expand_less"></i><i data-icon="expand_more"></i></div>
+      </div>
       <div class="mouse-buttons" id="mouse-buttons">
-        <button data-button="left">Left</button>
-        <button data-button="middle" class="narrow" aria-label="Middle"></button>
-        <button data-button="right">Right</button>
+        <button data-button="left" aria-label="Left mouse button"></button>
+        <button data-button="middle" class="narrow" aria-label="Middle mouse button"></button>
+        <button data-button="right" aria-label="Right mouse button"></button>
       </div>
     </div>
 
-    <div class="pane" data-pane="media" hidden>
-      <div class="now-playing">
-        <div class="np-icon" data-icon="music"></div>
-        <div class="np-title" id="np-title">Nothing playing</div>
-        <div class="np-artist" id="np-artist"></div>
-      </div>
-      <div class="transport">
-        <button class="round" data-media="previous" aria-label="Previous" data-icon="previous"></button>
-        <button class="round big" data-media="playpause" aria-label="Play or pause" data-icon="play" id="play-button"></button>
-        <button class="round" data-media="next" aria-label="Next" data-icon="next"></button>
-      </div>
-      <div class="volume">
-        <button class="icon-button" data-media="mute" aria-label="Mute" data-icon="volume_off" id="mute-button"></button>
-        <input type="range" id="volume" min="0" max="100" value="50" aria-label="Volume">
-        <span id="volume-value" class="volume-value">–</span>
-      </div>
-      <div class="row">
-        <button data-media="volumedown" data-icon="volume_down" aria-label="Volume down"></button>
-        <button data-media="volumeup" data-icon="volume_up" aria-label="Volume up"></button>
+    <!-- Media: the player being controlled, the PC's other players, tools, volume. -->
+    <div class="pane media-pane" data-pane="media" hidden>
+      <div class="media-backdrop" id="media-backdrop"></div>
+      <div class="media-scroll">
+        <div id="np-empty" class="card tonal">
+          <div class="big-title">Nothing playing</div>
+          <div class="muted">Start music or a video on the PC. These buttons work with most players.</div>
+          <div class="transport">
+            <button class="round" data-np="previous" aria-label="Previous track" data-icon="previous"></button>
+            <button class="round" data-np="playpause" aria-label="Play" data-icon="play"></button>
+            <button class="round" data-np="next" aria-label="Next track" data-icon="next"></button>
+          </div>
+        </div>
+        <div id="np" hidden>
+          <div class="cover" id="cover">
+            <div class="cover-art" id="cover-art"><i data-icon="music"></i></div>
+            <div class="cover-fade"></div>
+            <div class="cover-text"><div id="np-title" class="cover-title"></div><div id="np-artist" class="cover-artist"></div></div>
+            <div id="cover-flash" class="cover-flash" hidden><i></i><b></b></div>
+          </div>
+          <div class="np-below">
+            <div id="np-state" class="np-state"></div>
+            <div id="progress" class="progress" hidden>
+              <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the track">
+              <div class="times"><span id="pos"></span><span id="dur"></span></div>
+            </div>
+            <div class="transport">
+              <button class="round" id="back10" aria-label="Back 10 seconds" data-icon="replay"><b>10</b></button>
+              <button class="round" data-np="previous" id="prev-button" aria-label="Previous track" data-icon="previous"></button>
+              <button class="round big" data-np="playpause" id="play-button" aria-label="Play or pause" data-icon="play"></button>
+              <button class="round" data-np="next" id="next-button" aria-label="Next track" data-icon="next"></button>
+              <button class="round" id="fwd10" aria-label="Ahead 10 seconds" data-icon="forward"><b>10</b></button>
+            </div>
+          </div>
+        </div>
+        <div id="others"></div>
+        <div class="tools">
+          <button class="tool" id="tool-lyrics"><i data-icon="lyrics"></i>Lyrics</button>
+          <button class="tool" id="tool-devices"><i data-icon="speaker"></i>PC sound</button>
+          <button class="tool" id="tool-audio"><i data-icon="headset_mic"></i>Mic / speaker<span class="on-dot"></span></button>
+        </div>
+        <div class="card">
+          <div class="card-title">PC volume</div>
+          <div class="volume">
+            <button class="icon-button" data-media="mute" id="mute-button" aria-label="Mute" data-icon="volume_up"></button>
+            <button class="icon-button" data-media="volumedown" aria-label="Quieter" data-icon="remove"></button>
+            <input type="range" id="volume" min="0" max="100" value="50" aria-label="PC volume">
+            <button class="icon-button" data-media="volumeup" aria-label="Louder" data-icon="add"></button>
+            <span id="volume-value" class="volume-value">–</span>
+          </div>
+        </div>
       </div>
     </div>
 
+    <!-- Discord: mute, deafen, join / leave a voice channel, devices. -->
+    <div class="pane scroll" data-pane="discord" hidden>
+      <div class="notice" hidden><span></span><button class="text-button">OK</button></div>
+      <div class="big-toggles">
+        <button data-discord="mute"><i data-icon="mic_off"></i><b>Mute</b><span>Mic on / off</span></button>
+        <button data-discord="deafen"><i data-icon="headset_off"></i><b>Deafen</b><span>Sound on / off</span></button>
+      </div>
+      <div class="card">
+        <div class="card-title">Voice channel</div>
+        <form class="inline-form" id="discord-form">
+          <input id="discord-channel" maxlength="80" placeholder="Channel name" enterkeyhint="go" autocomplete="off">
+          <button type="submit" class="tonal" id="discord-join" disabled>Join</button>
+        </form>
+        <div class="chips" id="discord-recent"></div>
+        <button class="danger-fill wide" data-discord="leave"><i data-icon="call_end"></i>Leave the call</button>
+        <p class="hint">Join opens Discord's quick switcher and joins the best match for the name. For Leave, set it up once in Discord: Settings → Keybinds → Add a keybind → Disconnect From Voice Channel → press Ctrl+Shift+F9.</p>
+      </div>
+      <div class="card">
+        <div class="card-title">Input and output</div>
+        <div class="device-line"><i data-icon="headset_mic"></i><b>Mic</b><span id="discord-mic">—</span></div>
+        <div class="device-line"><i data-icon="speaker"></i><b>Sound</b><span id="discord-sound">—</span></div>
+        <div class="buttons-left">
+          <button class="tonal" id="discord-devices">Change</button>
+          <button class="outlined" id="discord-audio">Use this phone</button>
+        </div>
+        <p class="hint" id="discord-hint">These are the PC's own mic and speakers. Discord follows them while its Input and Output device are set to Default.</p>
+      </div>
+      <button class="outlined wide" data-discord="open"><i data-icon="open_in_new"></i>Open Discord on the PC</button>
+      <p class="hint">PadLink brings Discord to the front for a moment, presses its shortcut (Ctrl+Shift+M mutes, Ctrl+Shift+D deafens), then goes back to what you were using.</p>
+    </div>
+
+    <!-- Slides: a presentation clicker with a talk timer. -->
     <div class="pane" data-pane="slides" hidden>
-      <div class="grid4">
-        <button data-key="f5">Start</button>
-        <button data-key="f5" data-mods="shift">From here</button>
-        <button data-key="b">Black</button>
-        <button data-key="escape">End</button>
+      <div class="small-keys">
+        <button class="tonal" data-slide="start">Start</button>
+        <button class="tonal" data-slide="here">From here</button>
+        <button class="tonal" data-slide="black">Black</button>
+        <button class="tonal" data-slide="end">End</button>
       </div>
-      <div class="slide-nav">
-        <button data-key="pageup">‹ Back</button>
-        <button data-key="pagedown" class="primary">Next ›</button>
+      <div id="talk-timer" class="talk-timer">Timer starts with the slideshow</div>
+      <button class="big-key primary" data-slide="next"><i data-icon="chevron_right"></i>Next</button>
+      <button class="big-key tonal back" data-slide="back"><i data-icon="chevron_left"></i>Back</button>
+    </div>
+
+    <!-- Screen: a still picture of the PC's screen. -->
+    <div class="pane" data-pane="screen" hidden>
+      <div class="screen-box" id="screen-box">
+        <img id="screen-img" alt="The PC's screen" hidden>
+        <div id="screen-empty" class="screen-empty"><i data-icon="monitor"></i><b>No picture yet</b></div>
+        <div id="screen-loading" class="spinner" hidden></div>
+      </div>
+      <p id="screen-problem" class="error center" hidden></p>
+      <div class="chips" id="screen-monitors"></div>
+      <div class="screen-foot">
+        <span id="screen-taken" class="hint">Pinch to zoom once it's here.</span>
+        <button class="primary" id="screen-refresh"><i data-icon="refresh"></i>Refresh</button>
       </div>
     </div>
 
-    <div class="pane" data-pane="power" hidden>
-      <div class="power-grid">
-        <button data-power="lock" data-icon="lock">Lock</button>
-        <button data-power="sleep">Sleep</button>
-        <button data-power="screenoff">Screen off</button>
-        <button data-power="signout" data-confirm="Sign out of Windows?">Sign out</button>
-        <button data-power="restart" data-confirm="Restart the PC?">Restart</button>
-        <button data-power="shutdown" data-confirm="Shut down the PC?" class="danger">Shut down</button>
+    <!-- Apps: the PC's open windows, and a browser remote. -->
+    <div class="pane" data-pane="apps" hidden>
+      <div class="segmented">
+        <button id="apps-windows" class="on">Open apps</button>
+        <button id="apps-browser">Browser</button>
       </div>
-      <p class="muted center">Sign out, restart and shut down let apps ask about unsaved work first.</p>
+      <div id="windows-list" class="windows-list"><p class="hint center">Loading the PC's windows…</p></div>
+      <div id="browser-remote" class="browser-remote" hidden>
+        <form class="inline-form" id="url-form">
+          <input id="url-input" maxlength="2000" placeholder="Address or search" inputmode="url" enterkeyhint="go" autocomplete="off">
+          <button type="submit" class="primary" id="url-open" disabled>Open</button>
+        </form>
+        <p class="hint">Opens in a new tab of the PC's default browser.</p>
+        <div class="web-keys" id="web-keys"></div>
+      </div>
+    </div>
+
+    <!-- Power. -->
+    <div class="pane" data-pane="power" hidden>
+      <div class="notice" hidden><span></span><button class="text-button">OK</button></div>
+      <div class="power-grid" id="power-grid"></div>
+      <p class="hint">Sign out, restart and shut down ask you to confirm first.</p>
     </div>
   </div>
 
-  <!-- Shown above the phone's keyboard while it's open. -->
+  <!-- While typing: Ctrl/Alt/Shift/Win, one swipeable row of keys, and the key groups. -->
   <div id="keybar" class="keybar" hidden>
     <div class="mods">
       <button data-mod="ctrl">Ctrl</button>
@@ -122,60 +208,116 @@
       <button data-mod="shift">Shift</button>
       <button data-mod="win">Win</button>
     </div>
-    <div class="keys">
-      <button data-key="escape">Esc</button>
-      <button data-key="tab">Tab</button>
-      <button data-key="left">←</button>
-      <button data-key="up">↑</button>
-      <button data-key="down">↓</button>
-      <button data-key="right">→</button>
-      <button data-key="backspace">⌫</button>
-      <button data-key="delete">Del</button>
-      <button data-key="enter">Enter</button>
-      <button data-key="home">Home</button>
-      <button data-key="end">End</button>
-      <button data-key="pageup">PgUp</button>
-      <button data-key="pagedown">PgDn</button>
-      <button data-key="f1">F1</button><button data-key="f2">F2</button><button data-key="f3">F3</button>
-      <button data-key="f4">F4</button><button data-key="f5">F5</button><button data-key="f6">F6</button>
-      <button data-key="f7">F7</button><button data-key="f8">F8</button><button data-key="f9">F9</button>
-      <button data-key="f10">F10</button><button data-key="f11">F11</button><button data-key="f12">F12</button>
+    <div class="keys" id="keys"></div>
+    <div class="groups">
+      <button data-group="keys" class="on">Keys</button>
+      <button data-group="arrows">Arrows</button>
+      <button data-group="fkeys">F1–F12</button>
+      <button data-group="shortcuts">Shortcuts</button>
+      <button id="kbd-close" class="hide-kbd" aria-label="Hide the keyboard" data-icon="keyboard_hide"></button>
     </div>
   </div>
 
-  <nav class="tabs" id="tabs">
-    <button data-tab="trackpad" class="active"><i data-icon="mouse"></i>Trackpad</button>
-    <button data-tab="keyboard"><i data-icon="keyboard"></i>Keyboard</button>
-    <button data-tab="media"><i data-icon="music"></i>Media</button>
-    <button data-tab="slides"><i data-icon="slides"></i>Slides</button>
-    <button data-tab="power"><i data-icon="power"></i>Power</button>
-  </nav>
+  <nav class="tabs" id="tabs"></nav>
 
   <!-- Receives the phone keyboard's typing; never shown. -->
   <textarea id="kbd" class="kbd-capture" autocapitalize="sentences" autocomplete="off" spellcheck="true" aria-label="Keyboard"></textarea>
 </section>
 
-<!-- Settings sheet. -->
-<div id="sheet-backdrop" class="backdrop" hidden>
+<!-- Sheets (slide up from the bottom). -->
+<div id="sheet-settings" class="backdrop" hidden>
   <div class="sheet" role="dialog" aria-label="Settings">
     <h2>Settings</h2>
-    <label class="setting">Pointer speed
-      <input type="range" id="set-speed" min="0.5" max="3" step="0.1">
-    </label>
-    <label class="setting">Scroll speed
-      <input type="range" id="set-scroll" min="0.3" max="3" step="0.1">
-    </label>
-    <label class="setting check"><input type="checkbox" id="set-natural"> Natural scrolling (content follows your fingers)</label>
-    <label class="setting check"><input type="checkbox" id="set-vibrate"> Vibrate on click</label>
-    <div class="row">
-      <button id="unpair-button" class="danger">Unpair this browser</button>
-      <button id="sheet-close" class="primary">Done</button>
+    <div class="pc-row">
+      <i data-icon="monitor"></i>
+      <div><b class="pc-name">PC</b><div class="hint" id="latency">Encrypted</div></div>
+      <button class="outlined" id="disconnect-button">Disconnect</button>
     </div>
-    <p class="muted small">PadLink web · served by the PadLink app on your PC, over your Wi-Fi only.</p>
+    <hr>
+    <label class="slider-row"><span>Pointer speed <em id="speed-value"></em></span><input type="range" id="set-speed" min="0.4" max="2.5" step="0.05"></label>
+    <label class="slider-row"><span>Scroll speed <em id="scroll-value"></em></span><input type="range" id="set-scroll" min="0.4" max="2.5" step="0.05"></label>
+    <label class="switch-row"><span><b>Natural scrolling</b><small>Content follows your fingers, like on a phone. Off: like a mouse wheel.</small></span><input type="checkbox" id="set-natural"></label>
+    <label class="switch-row"><span><b>Left-handed</b><small>Puts the scroll strip on the left and swaps the Left / Right buttons' places.</small></span><input type="checkbox" id="set-left"></label>
+    <label class="switch-row"><span><b>Drag to seek</b><small>On the Media tab, the track only moves when you drag its handle, so a stray tap can't skip ahead.</small></span><input type="checkbox" id="set-drag-seek"></label>
+    <label class="switch-row"><span><b>Vibrate on click</b><small>A short buzz for clicks and buttons.</small></span><input type="checkbox" id="set-vibrate"></label>
+    <button class="text-button" id="reset-speeds">Reset speeds and scrolling</button>
+    <hr>
+    <b>Bottom bar</b>
+    <p class="hint">Choose what's in the bar at the bottom. Up and down move an item left and right. Discord and Slides show only while Discord or a presentation (PowerPoint, Google Slides, Canva…) is open on the PC.</p>
+    <div id="tab-layout"></div>
+    <button class="text-button" id="reset-tabs">Reset the bottom bar</button>
+    <hr>
+    <button class="danger outlined" id="unpair-button">Unpair this browser</button>
+    <p class="hint">PadLink web, served by the PadLink app on your PC over your Wi-Fi only, always the same version as the PC's. "Start with Windows", "Allow power controls" and "Let phones see the screen" are in PadLink's tray icon menu on the PC.</p>
+  </div>
+</div>
+
+<div id="sheet-clipboard" class="backdrop" hidden>
+  <div class="sheet" role="dialog" aria-label="Clipboard">
+    <h2>Clipboard</h2>
+    <p class="hint">Text and pictures, only when you tap: nothing is shared automatically.</p>
+    <div class="row">
+      <button class="primary" id="clip-copy">Copy to PC</button>
+      <button class="tonal" id="clip-paste">Paste on PC</button>
+    </div>
+    <button class="outlined wide" id="clip-get">Get the PC's clipboard</button>
+    <p id="clip-message"></p>
+    <div id="clip-preview" class="card" hidden></div>
+    <hr>
+    <b>Send to the PC</b>
+    <form class="inline-form" id="share-form">
+      <input id="share-input" maxlength="100000" placeholder="A link or some text" enterkeyhint="send" autocomplete="off">
+      <button type="submit" class="tonal" id="share-send" disabled>Send</button>
+    </form>
+    <p class="hint">A link opens in the PC's browser; other text goes on its clipboard.</p>
+    <label class="outlined wide file-button"><i data-icon="upload"></i>Send files to the PC<input type="file" id="file-input" multiple hidden></label>
+    <p class="hint">They're saved in the PC's Downloads folder.</p>
+  </div>
+</div>
+
+<div id="sheet-lyrics" class="backdrop" hidden>
+  <div class="sheet tall" role="dialog" aria-label="Lyrics">
+    <h2 id="lyrics-title">Lyrics</h2>
+    <div id="lyrics-artist" class="muted"></div>
+    <div id="lyrics-body" class="lyrics-body"></div>
+    <p class="hint">Lyrics from LRCLIB (lrclib.net). The song's name is sent there to look them up.</p>
+  </div>
+</div>
+
+<div id="sheet-devices" class="backdrop" hidden>
+  <div class="sheet" role="dialog" aria-label="PC sound devices">
+    <h2>PC sound devices</h2>
+    <div id="devices-body"></div>
+    <p class="hint">Changes Windows' default device, for apps and calls alike.</p>
+  </div>
+</div>
+
+<div id="sheet-audio" class="backdrop" hidden>
+  <div class="sheet" role="dialog" aria-label="Phone as mic / speaker">
+    <h2>Phone as mic / speaker</h2>
+    <p class="hint">Talk in Discord (or any app) through this phone, and hear the PC on it. In a browser this works while this page stays open on screen; the PadLink app also keeps going with the screen off.</p>
+    <label class="switch-row"><span><b>Use this phone as the PC's microphone</b></span><input type="checkbox" id="audio-mic"></label>
+    <div id="audio-mic-status"></div>
+    <label class="switch-row"><span><b>Play the PC's sound on this phone</b></span><input type="checkbox" id="audio-speaker"></label>
+    <p id="audio-speaker-status" class="hint"></p>
+    <p id="audio-error" class="error" hidden></p>
+    <p id="audio-tip" class="hint" hidden>Tip: use headphones on the phone, or friends may hear themselves.</p>
+  </div>
+</div>
+
+<div id="dialog" class="backdrop center-dialog" hidden>
+  <div class="dialog" role="alertdialog">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-text"></p>
+    <div class="row end">
+      <button class="text-button" id="dialog-cancel">Cancel</button>
+      <button class="danger-fill" id="dialog-ok">OK</button>
+    </div>
   </div>
 </div>
 
 <div id="toast" class="toast" hidden></div>
+<script src="/core.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

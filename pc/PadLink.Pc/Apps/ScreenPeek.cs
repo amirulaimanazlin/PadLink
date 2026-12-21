@@ -7,7 +7,7 @@ namespace PadLink.Pc.Apps;
 
 /// <summary>
 /// The phone's Screen tab: a still picture of one of this PC's screens, taken when the phone asks.
-/// See docs/PROTOCOL.md, "Screen snapshots". Paired phones only (not browsers), only while
+/// See docs/PROTOCOL.md, "Screen snapshots". Paired phones and browsers, only while
 /// "Let phones see the screen" is on in the tray menu, and the PC says so when one looks.
 /// </summary>
 internal sealed class ScreenPeek
@@ -38,11 +38,6 @@ internal sealed class ScreenPeek
     {
         try
         {
-            if (phone.IsBrowser)
-            {
-                await phone.SendAsync(new { type = "screen_denied", message = "The screen can only be seen from the PadLink app." });
-                return;
-            }
             if (!_settings.AllowScreenPeek)
             {
                 await phone.SendAsync(new { type = "screen_denied", message = "Turned off on the PC: tick \"Let phones see the screen\" in PadLink's tray menu." });

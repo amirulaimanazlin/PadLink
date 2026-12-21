@@ -256,7 +256,8 @@ The PC app also serves a browser client (`pc/PadLink.Pc/Web/wwwroot`, built into
 **HTTPS port 47803**, opened from a QR code in the tray menu ("Use from a phone's browser…").
 
 - `GET /` and its files: the page. `Cache-Control: no-cache`, so it always matches the PC app's
-  version. A strict Content-Security-Policy allows only the page's own files and its WebSocket.
+  version. A strict Content-Security-Policy allows only the page's own files, its WebSocket and
+  `https://lrclib.net` (lyrics, looked up by the browser itself, as the app does).
 - `GET /ws` (WebSocket): **the same protocol as TCP 47802** (pairing, then hello / challenge / auth
   and the encrypted session), with **one binary WebSocket message per frame** instead of the 4-byte
   length prefix. Upgrades are refused unless `Origin` is the page itself, so other sites open in the
@@ -267,6 +268,11 @@ The PC app also serves a browser client (`pc/PadLink.Pc/Web/wwwroot`, built into
   The pairing code still protects against a man in the middle, as in the app.
 - The browser keeps its device id (`web-` + 32 hex), the PC's id and the pairing key in
   `localStorage` for that address. It sends `ping` every 2 s and reconnects when the page is shown again.
+- It has the app's pages (Mouse, Keys, Media, Discord, Slides, Screen, Apps, Power, Clipboard,
+  Settings) and gets the same messages, including `screen_shot`, files from the PC and `ring`.
+- Phone as mic / speaker: a second WebSocket session with `channel:"audio"` in its hello, exactly as
+  the app's second connection. Sound is played and recorded in an AudioWorklet (`audio-worklet.js`)
+  with the app's buffer and gain rules; it works while the page is open on screen.
 - Development: `--web-http` also serves it as plain HTTP on 127.0.0.1:47804 only.
 
 ## Audio devices and lyrics (main session)
@@ -382,7 +388,7 @@ Phone → PC, from Android's share menu:
 - `share_text {text}`: one http(s) link opens in the PC's browser, any other text goes on its clipboard. Reply: `share_done {action: "opened" | "copied"}`.
 - Files: `file_start {id, name, size}`, then `file_part {id, index, data}` (Base64, up to 36 000 bytes each, in order from 0), then `file_end {id}`; `file_cancel {id}` gives up. The PC saves to its Downloads folder and replies `file_saved {id, name}` or `file_failed {id, message}`.
 
-PC → phone (Explorer › Send to › Phone (PadLink), or the tray menu) uses the same `file_*` messages the other way; the phone saves to Downloads/PadLink and replies `file_saved`. Browsers get neither.
+PC → phone (Explorer › Send to › Phone (PadLink), or the tray menu) uses the same `file_*` messages the other way; the phone saves to Downloads/PadLink and replies `file_saved`. A browser offers the file as a download and replies `file_saved` once it has it all.
 
 ## Ring my phone (1.6)
 
@@ -394,7 +400,7 @@ Phone → PC `away_action {action: "none" | "lock" | "sleep" | "shutdown"}`, sen
 
 ## Screen snapshots (1.6)
 
-Phone → PC `screen_peek {monitor}` (−1: the screen with the mouse). The PC replies with `screen_shot {id, part, parts, width, height, monitor, monitors, data}`: a JPEG (at most 1600 px on its long side) in Base64, split into parts of 48 000 characters sent in order. It replies `screen_denied {message}` to browsers, while "Let phones see the screen" is off in the tray menu, or if the capture fails. The PC shows a notice at most every 5 minutes while a phone looks.
+Phone → PC `screen_peek {monitor}` (−1: the screen with the mouse). The PC replies with `screen_shot {id, part, parts, width, height, monitor, monitors, data}`: a JPEG (at most 1600 px on its long side) in Base64, split into parts of 48 000 characters sent in order. It replies `screen_denied {message}` while "Let phones see the screen" is off in the tray menu, or if the capture fails. The PC shows a notice at most every 5 minutes while a phone looks.
 
 ## Slides tab (1.6)
 

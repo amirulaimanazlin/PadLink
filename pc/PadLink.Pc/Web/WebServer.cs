@@ -25,7 +25,9 @@ internal sealed class WebServer : IDisposable
     private static readonly Dictionary<string, (string Resource, string ContentType)> Files = new()
     {
         ["/"] = ("index.html", "text/html; charset=utf-8"),
+        ["/core.js"] = ("core.js", "text/javascript; charset=utf-8"),
         ["/app.js"] = ("app.js", "text/javascript; charset=utf-8"),
+        ["/audio-worklet.js"] = ("audio-worklet.js", "text/javascript; charset=utf-8"),
         ["/app.css"] = ("app.css", "text/css; charset=utf-8"),
         ["/manifest.webmanifest"] = ("manifest.webmanifest", "application/manifest+json"),
         ["/icon.png"] = ("icon.png", "image/png"),
@@ -219,7 +221,7 @@ internal sealed class WebServer : IDisposable
             .Append("X-Content-Type-Options: nosniff\r\n")
             .Append("Referrer-Policy: no-referrer\r\n")
             .Append("Content-Security-Policy: default-src 'self'; img-src 'self' data:; ")
-            .Append($"connect-src 'self' {(request.Scheme == "https" ? "wss" : "ws")}://{request.Host}; frame-ancestors 'none'\r\n")
+            .Append($"connect-src 'self' https://lrclib.net {(request.Scheme == "https" ? "wss" : "ws")}://{request.Host}; frame-ancestors 'none'\r\n")
             .Append(request.KeepAlive ? "Connection: keep-alive\r\n" : "Connection: close\r\n")
             .Append("\r\n")
             .ToString();

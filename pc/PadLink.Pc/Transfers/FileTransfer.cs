@@ -180,10 +180,10 @@ internal sealed class FileTransfer
 
     // ------------------------------------------------------------ PC → phone
 
-    /// <summary>Sends the files to every connected phone (not the web version), one after another.</summary>
+    /// <summary>Sends the files to every connected phone (and browser, which downloads them), one after another.</summary>
     public async Task SendFilesAsync(IReadOnlyList<string> paths)
     {
-        var phones = _server.Connected.Where(p => !p.IsBrowser).ToList();
+        var phones = _server.Connected.ToList();
         if (phones.Count == 0)
         {
             _notify("No phone is connected. Open PadLink on your phone first.", null);

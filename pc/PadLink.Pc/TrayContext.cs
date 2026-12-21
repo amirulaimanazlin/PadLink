@@ -381,7 +381,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private void PickFilesToSend()
     {
-        if (!_server.Connected.Any(p => !p.IsBrowser))
+        if (_server.Connected.Count == 0)
         {
             ShowBalloon("No phone is connected. Open PadLink on your phone first.", ToolTipIcon.Info);
             return;
@@ -392,7 +392,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private void RingPhone()
     {
-        var phones = _server.Connected.Where(p => !p.IsBrowser).ToList();
+        var phones = _server.Connected.ToList();
         if (phones.Count == 0)
         {
             ShowBalloon("No phone is connected, so PadLink can't ring it. Phones stay connected in the background when that's on in their Settings.", ToolTipIcon.Info);
