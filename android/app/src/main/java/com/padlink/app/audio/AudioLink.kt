@@ -283,7 +283,7 @@ object AudioLink {
     /**
      * Plays the PC's sound (48 kHz stereo 16-bit) with an adaptive jitter buffer. Far from the
      * router, Wi-Fi resends lost packets and sound arrives in bursts after stalls: when the
-     * buffer runs dry, it waits to refill and keeps more in hand from then on (up to 800 ms);
+     * buffer runs dry, it waits to refill and keeps more in hand from then on (up to 400 ms);
      * after a calm spell it shrinks back. If more piles up than needed, it skips ahead so the
      * sound doesn't drift behind the picture.
      *
@@ -300,6 +300,7 @@ object AudioLink {
         private var buffering = true
         private var calmSince = android.os.SystemClock.elapsedRealtime()
         private var lastArrival = 0L
+        private var ranDry = false
         @Volatile private var running = true
         private val writer: Thread
 
@@ -335,12 +336,19 @@ object AudioLink {
             if (size <= 0) return
             val pcm = data.copyOfRange(offset, offset + size)
             synchronized(lock) {
-                lastArrival = android.os.SystemClock.elapsedRealtime()
+                val now = android.os.SystemClock.elapsedRealtime()
+                // Sound is back after running dry: a short gap was Wi-Fi being late, so keep more
+                // in hand. A long one was the PC being silent (it sends nothing then): no change.
+                if (ranDry) {
+                    if (now - lastArrival < SILENCE_GAP_MS) targetMs = minOf(targetMs + STEP_UP_MS, MAX_TARGET_MS)
+                    ranDry = false
+                }
+                lastArrival = now
                 queue.addLast(pcm)
                 queuedBytes += size
                 // Too much in hand (a burst after a stall): drop the oldest to catch up.
-                if (!buffering) {
-                    while (queuedMs() > targetMs + SLACK_MS && queue.size > 1) {
+                if (!buffering && queuedMs() > targetMs + SLACK_MS) {
+                    while (queuedMs() > targetMs && queue.size > 1) {
                         queuedBytes -= queue.removeFirst().size
                     }
                 }
@@ -354,9 +362,9 @@ object AudioLink {
                 val piece: ByteArray? = synchronized(lock) {
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (!buffering && queue.isEmpty()) {
-                        // Ran dry. A long gap is the PC being silent (it sends nothing then),
-                        // not bad Wi-Fi: only a short one means keeping more in hand.
-                        if (now - lastArrival < SILENCE_GAP_MS) targetMs = minOf(targetMs + STEP_UP_MS, MAX_TARGET_MS)
+                        // Ran dry: refill before playing on. Whether that was Wi-Fi or silence
+                        // is judged when sound arrives again (see write).
+                        ranDry = true
                         buffering = true
                         calmSince = now
                     }
@@ -385,12 +393,12 @@ object AudioLink {
         }
 
         companion object {
-            const val MIN_TARGET_MS = 150L
-            const val MAX_TARGET_MS = 800L
-            const val STEP_UP_MS = 100L
-            const val STEP_DOWN_MS = 25L
-            const val CALM_MS = 30_000L
-            const val SLACK_MS = 250L
+            const val MIN_TARGET_MS = 60L
+            const val MAX_TARGET_MS = 400L
+            const val STEP_UP_MS = 40L
+            const val STEP_DOWN_MS = 20L
+            const val CALM_MS = 10_000L
+            const val SLACK_MS = 80L
             const val SILENCE_GAP_MS = 500L
         }
     }

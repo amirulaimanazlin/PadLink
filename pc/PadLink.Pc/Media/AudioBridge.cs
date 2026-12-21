@@ -41,9 +41,9 @@ internal sealed class AudioBridge
         try { previous?.Cancel(); } catch (ObjectDisposedException) { }
 
         // Everything to the phone goes through one queue, so audio chunks keep their order. It
-        // holds over a second of sound, so a Wi-Fi stall doesn't lose any: the phone skips
-        // ahead itself if it ends up too far behind.
-        var outgoing = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(100)
+        // holds about half a second of sound (20 ms pieces), so a short Wi-Fi stall loses none;
+        // after a longer one the oldest goes, so the sound doesn't fall behind.
+        var outgoing = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(25)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
@@ -260,7 +260,17 @@ internal sealed class MicSink : IDisposable
 /// <summary>Captures what the default speakers play and hands it out as 48 kHz stereo 16-bit.</summary>
 internal sealed class SpeakerSource : IDisposable
 {
-    private readonly WasapiLoopbackCapture _capture;
+    /// <summary>
+    /// Loopback capture with a 20 ms buffer: NAudio's own loopback class asks for 100 ms and
+    /// hands sound over every 50 ms, which the phone has to buffer for.
+    /// </summary>
+    private sealed class QuickLoopback : WasapiCapture
+    {
+        public QuickLoopback(MMDevice device) : base(device, false, 20) { }
+        protected override AudioClientStreamFlags GetAudioClientStreamFlags() => AudioClientStreamFlags.Loopback;
+    }
+
+    private readonly WasapiCapture _capture;
     private readonly MMDevice _device;
     private readonly PcmConverter _converter;
     private readonly Action<byte[]> _onAudio;
@@ -273,7 +283,7 @@ internal sealed class SpeakerSource : IDisposable
         DeviceId = device.ID;
         DeviceName = AudioDevices.NameOf(device) ?? "the PC's speakers";
         _onAudio = onAudio;
-        _capture = new WasapiLoopbackCapture(device);
+        _capture = new QuickLoopback(device);
         _converter = new PcmConverter(_capture.WaveFormat, AudioBridge.SampleRate);
         _capture.DataAvailable += OnData;
         _capture.StartRecording();
