@@ -293,7 +293,7 @@ JSON (first byte `{`) or audio (first byte is the kind):
 | First byte | Direction | Payload |
 |---|---|---|
 | `1` | phone → PC | Microphone: 48 kHz mono 16-bit little-endian PCM, 20 ms per frame. |
-| `2` | PC → phone | PC sound: 48 kHz stereo 16-bit little-endian PCM, as captured (~10–60 ms per frame). |
+| `2` | PC → phone | PC sound: 48 kHz stereo 16-bit little-endian PCM, as captured (~10–20 ms per frame). |
 
 JSON on this connection:
 
@@ -302,15 +302,19 @@ JSON on this connection:
 - PC → phone `{type:"audio_status", mic, micDevice, speaker, speakerDevice, error}`: `mic` is
   `on`, `off`, `no_cable` or `error`; `micDevice` is what to pick as the microphone in apps
   ("CABLE Output (VB-Audio Virtual Cable)"); `speaker` is `on`, `off` or `error`.
+- phone → PC `{type:"speaker_stats", bufferMs, targetMs, androidMs, trackMs, underruns, androidRanDry, dropped, maxGapMs, rttMs, lowLatency}`
+  every 10 s while the speaker is on: where the delay is. The PC only writes it to its log.
 
 - **Mic:** the PC plays the phone's sound into VB-CABLE's "CABLE Input" (WASAPI shared mode), so it
   comes out of "CABLE Output", a microphone any app can pick. Windows can't add a microphone without
-  a driver, hence the cable. If more than 160 ms piles up (Wi-Fi hiccups), it skips ahead.
-- **Speaker:** WASAPI loopback capture of the default output, converted to 48 kHz stereo 16-bit. It
-  follows the default output if it changes. The PC queues up to 100 frames (over a second) for the phone and drops
-  the oldest beyond that. The phone keeps an adaptive buffer: 150 ms to start, 100 ms more after each
-  stall (up to 800 ms), 25 ms less after every calm 30 s, and it skips ahead when more than 250 ms
-  beyond that piles up. A gap over 500 ms is taken as the PC being silent, not a stall.
+  a driver, hence the cable. If more than 160 ms piles up (Wi-Fi hiccups), it skips ahead. The phone
+  raises quiet speech with an automatic gain (up to +20 dB, held during silence, peaks softly limited).
+- **Speaker:** WASAPI loopback capture (20 ms buffer) of the output that is playing, converted to
+  48 kHz stereo 16-bit. The PC queues up to 25 frames (about half a second) for the phone and drops
+  the oldest beyond that. The phone keeps its own buffer, sized to the longest wait between frames
+  in the last 15 s plus 30 ms (50–300 ms); waits of 500 ms or more are the PC being silent, not
+  Wi-Fi. When more than that was in hand for 4 s straight, it skips the surplus. In front of it, a
+  low-latency AudioTrack holds only about 20 ms.
 - One audio connection at a time: a new one replaces the old. On the phone a foreground service
   (types microphone / mediaPlayback, with a notification) keeps it going with the screen off.
 

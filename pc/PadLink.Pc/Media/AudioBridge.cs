@@ -138,10 +138,20 @@ internal sealed class AudioBridge
                         SendJson(Status());
                         break;
                     case "ping":
-                        Apply(); // picks up a changed default output
+                        // Answer first: the phone times the round trip.
                         long id = message.TryGetProperty("id", out var i) && i.TryGetInt64(out var v) ? v : 0;
                         SendJson(new { type = "pong", id });
+                        Apply(); // picks up a changed default output
                         SendJson(Status());
+                        break;
+                    case "speaker_stats":
+                        int N(string key) => message.TryGetProperty(key, out var p) && p.TryGetInt32(out var x) ? x : -1;
+                        bool fast = message.TryGetProperty("lowLatency", out var ll) && ll.ValueKind == JsonValueKind.True;
+                        Log.Write($"Phone speaker delay: phone buffer {N("bufferMs")} ms (aiming for {N("targetMs")}), " +
+                                  $"inside Android {N("androidMs")} ms ({(fast ? "fast" : "normal")} path, track {N("trackMs")} ms), " +
+                                  $"Wi-Fi round trip {N("rttMs")} ms, longest gap {N("maxGapMs")} ms, " +
+                                  $"{N("underruns")} ran dry, {N("androidRanDry")} ran dry inside Android, {N("dropped")} pieces skipped; " +
+                                  $"PC pieces {speaker?.PieceMs ?? 0} ms, {outgoing.Reader.Count} waiting to send");
                         break;
                     case "audio_setup":
                         CableNeeded?.Invoke(phoneName, true);
@@ -292,6 +302,9 @@ internal sealed class SpeakerSource : IDisposable
     public string DeviceId { get; }
     public string DeviceName { get; }
 
+    /// <summary>How much sound each capture piece holds, for the delay report.</summary>
+    public int PieceMs { get; private set; }
+
     /// <summary>
     /// Which output to capture: the one in use if it's playing; else the default if it's
     /// playing; else whichever other output is playing (an app set to its own device); else
@@ -370,6 +383,7 @@ internal sealed class SpeakerSource : IDisposable
         if (e.BytesRecorded == 0) return;
         var pcm = _converter.Convert(e.Buffer.AsSpan(0, e.BytesRecorded));
         if (pcm.Length == 0) return;
+        PieceMs = pcm.Length * 1000 / (AudioBridge.SampleRate * 4);
         // ~10 ms per capture callback: send as it comes, a kind byte in front.
         var frame = new byte[pcm.Length + 1];
         frame[0] = AudioBridge.SpeakerFrame;

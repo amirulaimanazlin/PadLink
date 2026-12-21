@@ -28,6 +28,7 @@ class AudioService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var highPerfLock: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -66,12 +67,21 @@ class AudioService : Service() {
             wifiLock = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager)
                 .createWifiLock(mode, "PadLink:audio").apply { acquire() }
         }
+        // The low-latency lock only counts while PadLink is on screen; this one also asks the
+        // Wi-Fi to stay out of power saving with the screen off (phones that still honour it).
+        if (Build.VERSION.SDK_INT >= 29 && highPerfLock == null) {
+            highPerfLock = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager)
+                .createWifiLock(@Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF, "PadLink:audio-hp")
+                .apply { acquire() }
+        }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wifiLock?.let { if (it.isHeld) it.release() }
+        highPerfLock?.let { if (it.isHeld) it.release() }
+        highPerfLock = null
         wakeLock = null
         wifiLock = null
         super.onDestroy()

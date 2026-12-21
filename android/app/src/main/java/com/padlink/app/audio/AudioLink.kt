@@ -188,11 +188,20 @@ object AudioLink {
                 launch {
                     var id = 0L
                     while (isActive) {
+                        pingSentAt = android.os.SystemClock.elapsedRealtime()
+                        pingId = id
                         ch.send(JSONObject().put("type", "ping").put("id", id++))
                         delay(2_000)
                     }
                 }
                 if (mic) launch { record(ch) }
+                // Every 10 s, tell the PC where the delay is (it writes it to its log).
+                if (player != null) launch {
+                    while (isActive) {
+                        delay(10_000)
+                        ch.send(player.stats().put("type", "speaker_stats").put("rttMs", lastRttMs))
+                    }
+                }
                 if (speaker) launch {
                     // The sheet warns when the phone's media volume is at zero.
                     val audio = appContext?.getSystemService(android.media.AudioManager::class.java)
@@ -219,7 +228,15 @@ object AudioLink {
         }
     }
 
+    @Volatile private var pingSentAt = 0L
+    @Volatile private var pingId = -1L
+    @Volatile private var lastRttMs = -1L
+
     private fun onJson(message: JSONObject) {
+        if (message.type == "pong") {
+            if (message.optLong("id", -2) == pingId) lastRttMs = android.os.SystemClock.elapsedRealtime() - pingSentAt
+            return
+        }
         if (message.type != "audio_status") return
         fun side(s: String) = when (s) {
             "on" -> PcSide.On
@@ -262,6 +279,7 @@ object AudioLink {
             recorder.startRecording()
             val chunk = ByteArray(1 + MIC_CHUNK_SAMPLES * 2)
             chunk[0] = MIC_FRAME
+            val level = MicGain() // the call-style mic is quiet: bring speech up to a steady level
             while (isActive) {
                 var got = 0
                 while (got < MIC_CHUNK_SAMPLES * 2 && isActive) {
@@ -269,6 +287,7 @@ object AudioLink {
                     if (n < 0) throw IOException("Microphone read failed ($n)")
                     got += n
                 }
+                level.process(chunk, 1, MIC_CHUNK_SAMPLES * 2)
                 ch.sendBytes(chunk)
             }
         } finally {
@@ -298,9 +317,21 @@ object AudioLink {
         private var queuedBytes = 0L
         private var targetMs = MIN_TARGET_MS
         private var buffering = true
-        private var calmSince = android.os.SystemClock.elapsedRealtime()
         private var lastArrival = 0L
-        private var ranDry = false
+        /** Recent waits between pieces (time, length in ms): the buffer is sized to cover them. */
+        private val gaps = ArrayDeque<LongArray>()
+        // The least in hand since windowStart: more than that was never needed, so it's delay.
+        private var windowStart = android.os.SystemClock.elapsedRealtime()
+        private var windowMinMs = Long.MAX_VALUE
+        // For stats(): since the last report.
+        private var underruns = 0
+        private var maxGapMs = 0L
+        private var queueMsSum = 0L
+        private var queueSamples = 0
+        private var dropped = 0
+        @Volatile private var framesWritten = 0L
+        private var trackFrames = 0
+        private var lastTrackUnderruns = 0
         @Volatile private var running = true
         private val writer: Thread
 
@@ -323,6 +354,9 @@ object AudioLink {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) // the fast path: less delay in Android itself
                 .build()
+            // Keep only ~20 ms inside Android: blocking writes fill whatever the track holds, and
+            // all of it is delay. The buffer here covers Wi-Fi hiccups instead.
+            trackFrames = track.setBufferSizeInFrames(SAMPLE_RATE * 20 / 1000).let { if (it > 0) it else track.bufferSizeInFrames }
             track.play()
             writer = Thread({ feed() }, "PadLink speaker").apply {
                 priority = Thread.MAX_PRIORITY
@@ -338,21 +372,17 @@ object AudioLink {
             val pcm = data.copyOfRange(offset, offset + size)
             synchronized(lock) {
                 val now = android.os.SystemClock.elapsedRealtime()
-                // Sound is back after running dry: a short gap was Wi-Fi being late, so keep more
-                // in hand. A long one was the PC being silent (it sends nothing then): no change.
-                if (ranDry) {
-                    if (now - lastArrival < SILENCE_GAP_MS) targetMs = minOf(targetMs + STEP_UP_MS, MAX_TARGET_MS)
-                    ranDry = false
+                val gap = now - lastArrival
+                // A long gap is the PC being silent (it sends nothing then), not Wi-Fi.
+                if (lastArrival > 0 && gap in GAP_COUNTS_MS until SILENCE_GAP_MS) {
+                    gaps.addLast(longArrayOf(now, gap))
+                    maxGapMs = maxOf(maxGapMs, gap)
                 }
+                while (gaps.isNotEmpty() && now - gaps.first()[0] > GAP_WINDOW_MS) gaps.removeFirst()
+                targetMs = ((gaps.maxOfOrNull { it[1] } ?: 0L) + MARGIN_MS).coerceIn(MIN_TARGET_MS, MAX_TARGET_MS)
                 lastArrival = now
                 queue.addLast(pcm)
                 queuedBytes += size
-                // Too much in hand (a burst after a stall): drop the oldest to catch up.
-                if (!buffering && queuedMs() > targetMs + SLACK_MS) {
-                    while (queuedMs() > targetMs && queue.size > 1) {
-                        queuedBytes -= queue.removeFirst().size
-                    }
-                }
                 lock.notifyAll()
             }
         }
@@ -363,16 +393,32 @@ object AudioLink {
                 val piece: ByteArray? = synchronized(lock) {
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (!buffering && queue.isEmpty()) {
-                        // Ran dry: refill before playing on. Whether that was Wi-Fi or silence
-                        // is judged when sound arrives again (see write).
-                        ranDry = true
+                        // Ran dry: refill to the target before playing on.
+                        underruns++
                         buffering = true
-                        calmSince = now
                     }
-                    if (buffering && queuedMs() >= targetMs) buffering = false
-                    if (!buffering && now - calmSince > CALM_MS && targetMs > MIN_TARGET_MS) {
-                        targetMs = maxOf(MIN_TARGET_MS, targetMs - STEP_DOWN_MS)
-                        calmSince = now
+                    if (buffering && queuedMs() >= targetMs) {
+                        buffering = false
+                        windowStart = now
+                        windowMinMs = Long.MAX_VALUE
+                    }
+                    if (!buffering) {
+                        val inHand = queuedMs()
+                        queueMsSum += inHand; queueSamples++
+                        windowMinMs = minOf(windowMinMs, inHand)
+                        // Every few seconds: if some sound was always in hand beyond a small
+                        // margin, that much is pure delay. Skip it (only above the target).
+                        if (now - windowStart > TRIM_WINDOW_MS) {
+                            var excess = minOf(windowMinMs - KEEP_MS, inHand - targetMs)
+                            while (excess > 0 && queue.size > 1) {
+                                val piece = queue.removeFirst()
+                                queuedBytes -= piece.size
+                                excess -= piece.size / 4 * 1000L / SAMPLE_RATE
+                                dropped++
+                            }
+                            windowStart = now
+                            windowMinMs = Long.MAX_VALUE
+                        }
                     }
                     if (buffering) {
                         lock.wait(20)
@@ -381,7 +427,33 @@ object AudioLink {
                         queue.removeFirst().also { queuedBytes -= it.size }
                     }
                 }
-                if (piece != null && running) track.write(piece, 0, piece.size, AudioTrack.WRITE_BLOCKING)
+                if (piece != null && running) {
+                    val n = track.write(piece, 0, piece.size, AudioTrack.WRITE_BLOCKING)
+                    if (n > 0) framesWritten += n / 4
+                }
+            }
+        }
+
+        /** Where the delay is: the buffer here, and what sits inside Android (track + output). */
+        fun stats(): JSONObject {
+            var trackMs = -1L
+            val ts = android.media.AudioTimestamp()
+            if (track.getTimestamp(ts)) {
+                val played = ts.framePosition + (System.nanoTime() - ts.nanoTime) * SAMPLE_RATE / 1_000_000_000L
+                trackMs = (framesWritten - played) * 1000 / SAMPLE_RATE
+            }
+            return synchronized(lock) {
+                JSONObject()
+                    .put("bufferMs", if (queueSamples > 0) queueMsSum / queueSamples else queuedMs())
+                    .put("targetMs", targetMs)
+                    .put("androidMs", trackMs)
+                    .put("underruns", underruns)
+                    .put("dropped", dropped)
+                    .put("maxGapMs", maxGapMs)
+                    .put("trackMs", trackFrames * 1000L / SAMPLE_RATE)
+                    .put("androidRanDry", track.underrunCount - lastTrackUnderruns.also { lastTrackUnderruns = track.underrunCount })
+                    .put("lowLatency", track.performanceMode == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                    .also { underruns = 0; dropped = 0; maxGapMs = 0; queueMsSum = 0; queueSamples = 0 }
             }
         }
 
@@ -394,12 +466,15 @@ object AudioLink {
         }
 
         companion object {
-            const val MIN_TARGET_MS = 40L
+            const val MIN_TARGET_MS = 50L
             const val MAX_TARGET_MS = 300L
-            const val STEP_UP_MS = 20L
-            const val STEP_DOWN_MS = 20L
-            const val CALM_MS = 5_000L
-            const val SLACK_MS = 40L
+            /** Waits shorter than this are normal (pieces come every 10-20 ms). */
+            const val GAP_COUNTS_MS = 30L
+            /** The buffer covers the longest wait of the last 15 s, plus this. */
+            const val GAP_WINDOW_MS = 15_000L
+            const val MARGIN_MS = 30L
+            const val TRIM_WINDOW_MS = 4_000L
+            const val KEEP_MS = 25L
             const val SILENCE_GAP_MS = 500L
         }
     }
