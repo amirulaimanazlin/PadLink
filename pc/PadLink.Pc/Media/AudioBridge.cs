@@ -264,7 +264,7 @@ internal sealed class SpeakerSource : IDisposable
     {
         _device = device;
         DeviceId = device.ID;
-        DeviceName = device.FriendlyName;
+        DeviceName = AudioDevices.NameOf(device) ?? "the PC's speakers";
         _onAudio = onAudio;
         _capture = new WasapiLoopbackCapture(device);
         _converter = new PcmConverter(_capture.WaveFormat, AudioBridge.SampleRate);

@@ -30,13 +30,24 @@ internal static class AudioDevices
         {
             using (device)
             {
-                string name;
-                try { name = device.FriendlyName; }
-                catch (COMException) { continue; }
+                // Some drivers store an odd name property (VB-CABLE's "CABLE In 16ch" throws an
+                // InvalidCastException): one bad device must not break the whole list.
+                var name = NameOf(device);
+                if (name is null) continue;
                 result.Add(new AudioDevice(device.ID, name, device.ID == defaultId));
             }
         }
         return result.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>The device's name, or null if Windows can't give one.</summary>
+    internal static string? NameOf(MMDevice device)
+    {
+        try { return device.FriendlyName; }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { }
+        try { return device.DeviceFriendlyName; }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { }
+        return null;
     }
 
     /// <summary>Makes <paramref name="id"/> the default device for every role (apps, calls, system sounds).</summary>
