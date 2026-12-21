@@ -291,14 +291,6 @@ fun MicSpeakerSheet(state: AudioLink.State, onSet: (mic: Boolean, speaker: Boole
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                if (state.connected && state.receivedKBps >= 0) {
-                    Text(
-                        if (state.receivedKBps == 0) "Nothing arriving from the PC right now (is something playing there?)"
-                        else "Receiving ${state.receivedKBps} KB/s · ${state.playerNote}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 if (state.mediaMuted) {
                     Text(
                         "This phone's media volume is at zero: turn it up with the volume keys.",

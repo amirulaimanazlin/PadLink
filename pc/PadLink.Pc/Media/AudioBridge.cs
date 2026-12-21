@@ -366,7 +366,7 @@ internal sealed class SpeakerSource : IDisposable
         pcm.CopyTo(frame, 1);
         _onAudio(frame);
 
-        // Every 10 s, log how much was sent and how loud it was: tells "nothing playing / wrong
+        // Once, 10 s in, log how much was sent and how loud it was: tells "nothing playing / wrong
         // device" (no data or silence) apart from a problem on the way to the phone.
         _sentBytes += pcm.Length;
         for (int i = 0; i + 1 < pcm.Length; i += 2)
@@ -381,7 +381,7 @@ internal sealed class SpeakerSource : IDisposable
             Log.Write($"Phone speaker: sent {_sentBytes / 1024} KB in 10 s from '{DeviceName}', loudest {_peak * 100 / 32767}%");
             _sentBytes = 0;
             _peak = 0;
-            _reportAt = now + 10_000;
+            _reportAt = long.MaxValue; // once is enough
         }
     }
 
