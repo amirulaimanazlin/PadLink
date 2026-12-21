@@ -71,6 +71,12 @@ object AudioLink {
         /** VB-CABLE set-up on the PC: "", "installing", "done", "restart" or "failed". */
         val cableSetup: String = "",
         val cableError: String = "",
+        /** Sound arriving from the PC, KB/s over the last 2 s (-1 = not measured yet). */
+        val receivedKBps: Int = -1,
+        /** The phone's media volume is at zero. */
+        val mediaMuted: Boolean = false,
+        /** How the phone's player is doing, for the sheet. */
+        val playerNote: String = "",
     ) {
         val active get() = mic || speaker
     }
@@ -81,6 +87,8 @@ object AudioLink {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private var target: Triple<String, Boolean, Boolean>? = null
+    @Volatile private var appContext: Context? = null
+    private val speakerBytes = java.util.concurrent.atomic.AtomicLong()
 
     /**
      * Turns the phone's mic / speaker on or off for [pc]. Changing either reconnects (quick).
@@ -89,6 +97,7 @@ object AudioLink {
     @Synchronized
     fun set(context: Context, pc: PcDevice, pairKey: ByteArray, phoneId: String, mic: Boolean, speaker: Boolean) {
         val app = context.applicationContext
+        appContext = app
         val micAllowed = mic && ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!micAllowed && !speaker) {
             stop(app)
@@ -189,12 +198,26 @@ object AudioLink {
                     }
                 }
                 if (mic) launch { record(ch) }
+                if (speaker) launch {
+                    // What the sheet shows: is sound arriving, and is the phone muted?
+                    val audio = appContext?.getSystemService(android.media.AudioManager::class.java)
+                    speakerBytes.set(0)
+                    while (isActive) {
+                        delay(2_000)
+                        val kbps = (speakerBytes.getAndSet(0) / 2048).toInt()
+                        val muted = audio?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0
+                        _state.value = _state.value.copy(receivedKBps = kbps, mediaMuted = muted, playerNote = player?.describe() ?: "")
+                    }
+                }
                 launch {
                     while (isActive) {
                         val payload = ch.receiveBytes()
                         if (payload.isEmpty()) continue
                         when (payload[0]) {
-                            SPEAKER_FRAME -> player?.write(payload, 1, payload.size - 1)
+                            SPEAKER_FRAME -> {
+                                speakerBytes.addAndGet(payload.size - 1L)
+                                player?.write(payload, 1, payload.size - 1)
+                            }
                             '{'.code.toByte() -> onJson(JSONObject(String(payload, Charsets.UTF_8)))
                         }
                     }
@@ -303,6 +326,13 @@ object AudioLink {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
             // Starts paused: play() once the first targetMs have arrived.
+        }
+
+        fun describe(): String = when {
+            track.state != AudioTrack.STATE_INITIALIZED -> "the phone couldn't open its speaker"
+            buffering -> "filling up (${queuedMs()} of $targetMs ms)"
+            track.playState == AudioTrack.PLAYSTATE_PLAYING -> "playing, ${queuedMs()} ms in hand"
+            else -> "paused"
         }
 
         /** Frames written but not played yet. */
