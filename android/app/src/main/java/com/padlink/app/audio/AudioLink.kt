@@ -66,6 +66,8 @@ object AudioLink {
         val speakerState: PcSide = PcSide.Off,
         /** What to pick as the microphone in Discord ("CABLE Output ..."). */
         val micDevice: String = "",
+        /** The PC made the cable its default microphone, so Discord on Default uses the phone by itself. */
+        val micDefault: Boolean = false,
         val speakerDevice: String = "",
         val error: String? = null,
         /** VB-CABLE set-up on the PC: "", "installing", "done", "restart" or "failed". */
@@ -248,6 +250,7 @@ object AudioLink {
             micState = side(message.optString("mic")),
             speakerState = side(message.optString("speaker")),
             micDevice = message.optString("micDevice").take(120),
+            micDefault = message.optBoolean("micDefault"),
             speakerDevice = message.optString("speakerDevice").take(120),
             error = message.optString("error").take(200).ifBlank { null },
             cableSetup = message.optString("cableSetup").take(20),

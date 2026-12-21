@@ -428,7 +428,7 @@ const audioLink = {
     const side = (s) => (['on', 'no_cable', 'error'].includes(s) ? s : 'off');
     this.update({
       micState: side(m.mic), speakerState: side(m.speaker),
-      micDevice: String(m.micDevice || '').slice(0, 120), speakerDevice: String(m.speakerDevice || '').slice(0, 120),
+      micDevice: String(m.micDevice || '').slice(0, 120), micDefault: !!m.micDefault, speakerDevice: String(m.speakerDevice || '').slice(0, 120),
       error: String(m.error || '').slice(0, 200) || null,
       cableSetup: String(m.cableSetup || '').slice(0, 20), cableError: String(m.cableError || '').slice(0, 300),
     });

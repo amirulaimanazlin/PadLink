@@ -87,23 +87,38 @@ internal static class AudioDevices
         }
     }
 
-    /// <summary>Makes <paramref name="id"/> the default device for every role (apps, calls, system sounds).</summary>
-    public static bool SetDefault(string id) => CoreAudioThread.Run(() => SetDefaultHere(id));
+    /// <summary>The default device's id for one role (Console: apps; Communications: calls), or null.</summary>
+    public static string? DefaultId(DataFlow flow, Role role) => CoreAudioThread.Run(() =>
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        try
+        {
+            using var d = enumerator.GetDefaultAudioEndpoint(flow, role);
+            return d.ID;
+        }
+        catch (COMException) { return null; } // no device of this kind
+    });
 
-    private static bool SetDefaultHere(string id)
+    /// <summary>Makes <paramref name="id"/> the default device for every role (apps, calls, system sounds).</summary>
+    public static bool SetDefault(string id) => CoreAudioThread.Run(() => SetDefaultHere(id, Role.Console, Role.Multimedia, Role.Communications));
+
+    /// <summary>Makes <paramref name="id"/> the default device for the given roles only.</summary>
+    public static bool SetDefault(string id, params Role[] roles) => CoreAudioThread.Run(() => SetDefaultHere(id, roles));
+
+    private static bool SetDefaultHere(string id, params Role[] roles)
     {
         // Only ids of devices that exist: never pass arbitrary phone input to Windows.
         if (!List(DataFlow.Render).Concat(List(DataFlow.Capture)).Any(d => d.Id == id)) return false;
         if (Input.NativeInput.DryRun)
         {
-            Log.Write($"[dry-run] default audio device -> {id}");
+            Log.Write($"[dry-run] default audio device -> {id} ({string.Join(", ", roles)})");
             return true;
         }
         var config = (IPolicyConfig)new PolicyConfigClient();
         try
         {
-            foreach (var role in new[] { ERole.Console, ERole.Multimedia, ERole.Communications })
-                Marshal.ThrowExceptionForHR(config.SetDefaultEndpoint(id, role));
+            foreach (var role in roles)
+                Marshal.ThrowExceptionForHR(config.SetDefaultEndpoint(id, (ERole)(int)role));
             return true;
         }
         catch (COMException ex)

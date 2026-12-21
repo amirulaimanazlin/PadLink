@@ -1256,7 +1256,9 @@ function renderAudio() {
     if (s.micState === 'on') {
       card.className = 'card tonal';
       card.innerHTML = '<b>Microphone is on.</b><div></div>';
-      card.lastChild.textContent = `In Discord: Settings → Voice & Video → Input Device → “${s.micDevice || 'CABLE Output'}”.`;
+      card.lastChild.textContent = s.micDefault
+        ? "It's now the PC's default microphone, so Discord uses it by itself. Your usual mic comes back when you turn this off. If Discord still hears the old mic: Settings → Voice & Video → Input Device → Default."
+        : `In Discord: Settings → Voice & Video → Input Device → “${s.micDevice || 'CABLE Output'}”.`;
     } else if (s.micState === 'no_cable') {
       card.className = 'card error-card';
       const title = document.createElement('b');
@@ -1310,7 +1312,7 @@ function renderDiscord() {
   $('discord-sound').textContent = d?.outputs.find((x) => x.isDefault)?.name || '—';
   $('discord-audio').textContent = audioLink.state.mic ? 'Phone mic: on' : 'Use this phone';
   $('discord-hint').textContent = 'These are the PC\'s own mic and speakers. Discord follows them while its Input and Output device are set to Default.' +
-    (audioLink.state.mic ? ' Phone mic: pick "CABLE Output" as Discord\'s input.' : '');
+    (audioLink.state.mic ? ' The phone mic shows up here as CABLE Output while it\'s on.' : '');
 
   const recent = $('discord-recent');
   recent.replaceChildren(...settings.discordChannels.map((name) => {

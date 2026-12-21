@@ -319,7 +319,15 @@ private fun MicStatus(state: AudioLink.State) {
         AudioLink.PcSide.On -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
             Column(Modifier.padding(14.dp)) {
                 Text("Microphone is on.", fontWeight = FontWeight.Bold)
-                Text("In Discord: Settings → Voice & Video → Input Device → “${state.micDevice.ifBlank { "CABLE Output" }}”.")
+                if (state.micDefault) {
+                    Text("It's now the PC's default microphone, so Discord uses it by itself. Your usual mic comes back when you turn this off.")
+                    Text(
+                        "If Discord still hears the old mic: in Discord, Settings → Voice & Video → Input Device → Default.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Text("In Discord: Settings → Voice & Video → Input Device → “${state.micDevice.ifBlank { "CABLE Output" }}”.")
+                }
             }
         }
         AudioLink.PcSide.NoCable -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {

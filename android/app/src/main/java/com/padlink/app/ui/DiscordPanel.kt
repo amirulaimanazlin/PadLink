@@ -159,7 +159,7 @@ fun ColumnScope.DiscordPanel(
                 }
                 Text(
                     "These are the PC's own mic and speakers. Discord follows them while its Input and Output device are set to Default." +
-                        if (micOn) " Phone mic: pick \"CABLE Output\" as Discord's input." else "",
+                        if (micOn) " The phone mic shows up here as CABLE Output while it's on." else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

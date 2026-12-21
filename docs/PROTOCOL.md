@@ -307,13 +307,18 @@ JSON on this connection:
 - phone → PC `{type:"ping", id}` every 2 s; the PC answers `pong` and `audio_status`. Either side drops it after 6 s of silence.
 - PC → phone `{type:"audio_status", mic, micDevice, speaker, speakerDevice, error}`: `mic` is
   `on`, `off`, `no_cable` or `error`; `micDevice` is what to pick as the microphone in apps
-  ("CABLE Output (VB-Audio Virtual Cable)"); `speaker` is `on`, `off` or `error`.
+  ("CABLE Output (VB-Audio Virtual Cable)"); `micDefault` is true while the PC has made that its
+  default microphone (see below); `speaker` is `on`, `off` or `error`.
 - phone → PC `{type:"speaker_stats", bufferMs, targetMs, androidMs, trackMs, underruns, androidRanDry, dropped, maxGapMs, rttMs, lowLatency}`
   every 10 s while the speaker is on: where the delay is. The PC only writes it to its log.
 
 - **Mic:** the PC plays the phone's sound into VB-CABLE's "CABLE Input" (WASAPI shared mode), so it
   comes out of "CABLE Output", a microphone any app can pick. Windows can't add a microphone without
-  a driver, hence the cable. If more than 160 ms piles up (Wi-Fi hiccups), it skips ahead. The phone
+  a driver, hence the cable. While the phone mic is on, "CABLE Output" is also made Windows' default
+  microphone (for apps and for calls), so Discord and other apps whose input is "Default" use the
+  phone by themselves. The previous defaults come back 5 s after the mic is turned off (not on a
+  quick reconnect), unless the person picked another mic meanwhile; they're kept in
+  `%APPDATA%\PadLink\mic-default.json` so they also come back after PadLink was closed or crashed. If more than 160 ms piles up (Wi-Fi hiccups), it skips ahead. The phone
   raises quiet speech with an automatic gain (up to +20 dB, held during silence, peaks softly limited).
 - **Speaker:** WASAPI loopback capture (20 ms buffer) of the output that is playing, converted to
   48 kHz stereo 16-bit. The PC queues up to 25 frames (about half a second) for the phone and drops

@@ -74,6 +74,8 @@ internal sealed class TrayContext : ApplicationContext
         _server.AudioSessionHandler = _audio.RunAsync;
         _audio.CableNeeded += (phoneName, asked) => OnUi(() => OfferCable(phoneName, asked));
         _ = HideExtraCablesAsync();
+        // PadLink was closed last time while a phone was the microphone: put the PC's own back.
+        if (!Input.NativeInput.DryRun) _ = Task.Run(() => Media.MicDefault.RestoreNow());
         _ = new Power.PowerHandler(_server, _settings);
         _ = new Apps.AppSwitcher(_server);
         _ = new Apps.DiscordControl(_server);
@@ -413,6 +415,7 @@ internal sealed class TrayContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         _stopping.Cancel();
+        try { Media.MicDefault.RestoreNow(exiting: true); } catch (Exception ex) when (ex is not OutOfMemoryException) { Log.Write($"Couldn't put the microphone back: {ex.Message}"); }
         _beacon.Dispose();
         _media.Dispose();
         _updater?.Dispose();

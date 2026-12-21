@@ -60,17 +60,23 @@ internal sealed class AudioBridge
         bool wantMic = false, wantSpeaker = false;
         string? micError = null, speakerError = null;
         bool offered = false;
+        bool micIsDefault = false, usingDefault = false;
 
         void Apply()
         {
             if (wantMic && mic is null)
             {
                 mic = MicSink.TryCreate(out micError);
+                // Windows' default microphone becomes the cable, so Discord uses the phone by itself.
+                micIsDefault = mic?.RecordingId is { } recording && MicDefault.Use(recording);
+                usingDefault = mic?.RecordingId is not null;
             }
             else if (!wantMic && mic is not null)
             {
                 mic.Dispose();
                 mic = null;
+                micIsDefault = false;
+                if (usingDefault) { usingDefault = false; MicDefault.Release(); }
             }
             if (!wantMic) micError = null;
 
@@ -95,6 +101,7 @@ internal sealed class AudioBridge
             type = "audio_status",
             mic = !wantMic ? "off" : mic is not null ? "on" : micError == MicSink.NoCable ? "no_cable" : "error",
             micDevice = mic?.AppDeviceName ?? MicSink.FindCable()?.AppName ?? "",
+            micDefault = micIsDefault,
             speaker = !wantSpeaker ? "off" : speaker is not null ? "on" : "error",
             speakerDevice = speaker?.DeviceName ?? "",
             error = micError is not null && micError != MicSink.NoCable ? micError : speakerError ?? "",
@@ -164,6 +171,7 @@ internal sealed class AudioBridge
         finally
         {
             mic?.Dispose();
+            if (usingDefault) MicDefault.Release();
             speaker?.Dispose();
             outgoing.Writer.TryComplete();
             try { cts.Cancel(); } catch (ObjectDisposedException) { }
@@ -184,10 +192,11 @@ internal sealed class MicSink : IDisposable
     private readonly BufferedWaveProvider _buffer;
     private readonly MMDevice _device;
 
-    private MicSink(MMDevice device, string appDeviceName)
+    private MicSink(MMDevice device, string appDeviceName, string? recordingId)
     {
         _device = device;
         AppDeviceName = appDeviceName;
+        RecordingId = recordingId;
         _buffer = new BufferedWaveProvider(new WaveFormat(AudioBridge.SampleRate, 16, 1))
         {
             BufferDuration = TimeSpan.FromSeconds(1),
@@ -202,8 +211,11 @@ internal sealed class MicSink : IDisposable
     /// <summary>What apps (Discord) should pick as their microphone.</summary>
     public string AppDeviceName { get; }
 
+    /// <summary>The cable's recording end ("CABLE Output"), made the default microphone while on.</summary>
+    public string? RecordingId { get; }
+
     /// <summary>The cable's playback end (we play into it) and the name of its recording end.</summary>
-    public static (string PlaybackId, string AppName)? FindCable()
+    public static (string PlaybackId, string AppName, string? RecordingId)? FindCable()
     {
         try
         {
@@ -216,12 +228,12 @@ internal sealed class MicSink : IDisposable
         }
     }
 
-    private static (string PlaybackId, string AppName)? FindCableHere()
+    private static (string PlaybackId, string AppName, string? RecordingId)? FindCableHere()
     {
         var playback = AudioDevices.List(DataFlow.Render).FirstOrDefault(d => IsCable(d.Name, "Input"));
         if (playback is null) return null;
         var recording = AudioDevices.List(DataFlow.Capture).FirstOrDefault(d => IsCable(d.Name, "Output"));
-        return (playback.Id, recording?.Name ?? "CABLE Output");
+        return (playback.Id, recording?.Name ?? "CABLE Output", recording?.Id);
     }
 
     // VB-Audio's free cable: "CABLE Input (VB-Audio Virtual Cable)" / "CABLE Output (...)".
@@ -241,7 +253,7 @@ internal sealed class MicSink : IDisposable
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            return new MicSink(enumerator.GetDevice(cable.Value.PlaybackId), cable.Value.AppName);
+            return new MicSink(enumerator.GetDevice(cable.Value.PlaybackId), cable.Value.AppName, cable.Value.RecordingId);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
