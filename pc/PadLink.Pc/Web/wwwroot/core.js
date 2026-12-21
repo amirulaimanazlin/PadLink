@@ -331,21 +331,20 @@ const audioLink = {
 
   /** Turns the mic / speaker on or off. Call from a tap: browsers only start sound after one. */
   async set(mic, speaker) {
-    if (mic && !this.state.mic) {
+    // As in the app: like a speakerphone call, with the browser's echo cancelling and noise
+    // suppression (the level is evened out by audio-worklet.js).
+    if (mic && !this.stream) {
+      this.stopMic();
       try {
-        // The browser's own echo cancelling, noise suppression and gain, as in a call.
         this.stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 },
         });
       } catch {
         this.update({ error: 'The browser didn\'t allow the microphone. Allow it for this page and try again.' });
         mic = false;
       }
     }
-    if (!mic && this.stream) {
-      this.stream.getTracks().forEach((t) => t.stop());
-      this.stream = null;
-    }
+    if (!mic) this.stopMic();
     this.update({ mic, speaker, micState: mic ? 'waiting' : 'off', speakerState: speaker ? 'waiting' : 'off', error: mic || speaker ? this.state.error : null });
     await this.restart();
   },
@@ -432,6 +431,16 @@ const audioLink = {
       error: String(m.error || '').slice(0, 200) || null,
       cableSetup: String(m.cableSetup || '').slice(0, 20), cableError: String(m.cableError || '').slice(0, 300),
     });
+  },
+
+  /** Closes the microphone and its recorder (a new one is made by restart()). */
+  stopMic() {
+    this.micSource?.disconnect();
+    this.recorder?.disconnect();
+    this.recorder = null;
+    this.micSource = null;
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
   },
 
   requestCableSetup() { this.session?.send({ type: 'audio_setup' }); },

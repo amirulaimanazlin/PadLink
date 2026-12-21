@@ -5,7 +5,7 @@ import kotlin.math.sqrt
 
 /**
  * Automatic gain for the phone's microphone (16-bit little-endian mono PCM, in place). The
- * call-style microphone the phone gives us is quiet, so speech is brought up to a steady level:
+ * phone's microphone is quiet, more so from across a desk, so speech is brought up to a steady level:
  * the gain rises slowly while you talk softly, falls quickly when you get loud, stays put
  * during silence (so background noise isn't pumped up between words), and peaks are softly
  * limited instead of clipping.
@@ -51,9 +51,9 @@ class MicGain {
 
     companion object {
         const val TARGET_RMS = 3_300.0   // about -20 dBFS: a clear voice level
-        const val NOISE_FLOOR = 250.0    // below this a chunk is silence or room noise
+        const val NOISE_FLOOR = 180.0    // below this a chunk is silence or room noise
         const val MIN_GAIN = 1.0
-        const val MAX_GAIN = 10.0        // +20 dB at most
+        const val MAX_GAIN = 12.0        // about +22 dB at most: a phone across the desk
         const val START_GAIN = 3.0
         const val RISE = 1.03            // per 20 ms chunk: about 1.5 s to double
         const val FALL = 0.8             // per chunk: quick to back off when loud

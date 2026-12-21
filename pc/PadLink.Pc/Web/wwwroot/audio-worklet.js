@@ -84,7 +84,7 @@ class Player extends AudioWorkletProcessor {
 
 /**
  * Records the microphone in 20 ms pieces of 48 kHz mono 16-bit, with automatic gain: quiet speech
- * is raised (up to +20 dB) slowly, loud speech lowered quickly, silence leaves the gain alone, and
+ * is raised (up to about +22 dB) slowly, loud speech lowered quickly, silence leaves the gain alone, and
  * peaks are softly limited instead of clipping.
  */
 class Mic extends AudioWorkletProcessor {
@@ -92,7 +92,7 @@ class Mic extends AudioWorkletProcessor {
     super();
     this.buffer = new Float32Array(960);
     this.filled = 0;
-    this.gain = 1;
+    this.gain = 3;
   }
 
   process(inputs) {
@@ -117,8 +117,8 @@ class Mic extends AudioWorkletProcessor {
     let sum = 0;
     for (const s of samples) sum += s * s;
     const rms = Math.sqrt(sum / samples.length) * 32768;
-    if (rms > 250) {
-      const wanted = Math.min(10, Math.max(1, 3300 / rms));
+    if (rms > 180) {
+      const wanted = Math.min(12, Math.max(1, 3300 / rms));
       this.gain = wanted < this.gain ? Math.max(wanted, this.gain * 0.8) : Math.min(wanted, this.gain * 1.03);
     }
     const out = new Int16Array(samples.length);

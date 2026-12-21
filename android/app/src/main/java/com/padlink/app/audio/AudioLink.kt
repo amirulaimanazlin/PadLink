@@ -11,7 +11,7 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import androidx.core.content.ContextCompat
 import com.padlink.app.discovery.PcDevice
 import com.padlink.app.discovery.Protocol
@@ -180,7 +180,10 @@ object AudioLink {
         ch.send(JSONObject().put("type", "audio_start").put("mic", mic).put("speaker", speaker))
         _state.value = _state.value.copy(connected = true, error = null)
 
-        val player = if (speaker) Player() else null
+        // The phone as the mic: a speakerphone call, as in WhatsApp (see CallMode).
+        val call = mic
+        val callMode = if (call) appContext?.let { runCatching { CallMode(it) }.getOrNull() } else null
+        val player = if (speaker) Player(call) else null
         try {
             coroutineScope {
                 // Turned off or failed: close the socket at once, which unblocks the reader.
@@ -226,6 +229,7 @@ object AudioLink {
             }
         } finally {
             player?.release()
+            callMode?.close()
             channel = null
         }
     }
@@ -260,10 +264,15 @@ object AudioLink {
 
     // ------------------------------------------------------------ microphone
 
+    /**
+     * Records the phone's microphone the way a speakerphone call does (the phone is in call mode
+     * on its loudspeaker meanwhile, see [CallMode]): the call source with Android's echo
+     * cancelling, tuned for a phone away from the mouth, so it hears you across the desk and
+     * leaves out what the phone itself plays.
+     */
     @SuppressLint("MissingPermission") // checked in set()
     private suspend fun record(ch: SecureChannel) = coroutineScope {
         val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        // VOICE_COMMUNICATION: the phone's own echo cancelling and noise suppression, as in calls.
         val recorder = AudioRecord(
             MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
@@ -275,14 +284,13 @@ object AudioLink {
         }
         val effects = listOfNotNull(
             if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(recorder.audioSessionId) else null,
-            if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(recorder.audioSessionId) else null,
         )
         effects.forEach { runCatching { it.enabled = true } }
         try {
             recorder.startRecording()
             val chunk = ByteArray(1 + MIC_CHUNK_SAMPLES * 2)
             chunk[0] = MIC_FRAME
-            val level = MicGain() // the call-style mic is quiet: bring speech up to a steady level
+            val level = MicGain() // bring speech up to a steady level, near or far
             while (isActive) {
                 var got = 0
                 while (got < MIC_CHUNK_SAMPLES * 2 && isActive) {
@@ -300,6 +308,43 @@ object AudioLink {
         }
     }
 
+    /**
+     * The phone in call mode on its loudspeaker while it is the PC's mic, as WhatsApp does for a
+     * speakerphone call: the mic is tuned for a phone away from the mouth, and Android's call echo
+     * cancelling knows what the loudspeaker plays and removes it from the mic. With headphones or
+     * a Bluetooth headset the sound stays there. Call volume applies meanwhile; everything goes back when it's closed.
+     */
+    private class CallMode(context: Context) : AutoCloseable {
+        private val audio = context.getSystemService(android.media.AudioManager::class.java)
+        private val previousMode = audio.mode
+
+        init {
+            audio.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= 31) {
+                // Calls start on the earpiece; move to the loudspeaker unless a headset is in use.
+                if (audio.communicationDevice?.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                    audio.availableCommunicationDevices
+                        .firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                        ?.let { audio.setCommunicationDevice(it) }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                if (!audio.isWiredHeadsetOn && !audio.isBluetoothScoOn) audio.isSpeakerphoneOn = true
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        private fun turnOffSpeakerphone() { audio.isSpeakerphoneOn = false }
+
+        override fun close() {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
+                else turnOffSpeakerphone()
+            }
+            runCatching { audio.mode = previousMode }
+        }
+    }
+
     // ------------------------------------------------------------ speaker
 
     /**
@@ -313,7 +358,7 @@ object AudioLink {
      * is fed by its own thread with writes that wait. A large AudioTrack buffer (as this used to
      * have) was silent on a Samsung phone while it reported playing; a small one plays.
      */
-    private class Player {
+    private class Player(call: Boolean) {
         private val track: AudioTrack
         private val lock = Object()
         private val queue = ArrayDeque<ByteArray>()
@@ -348,8 +393,8 @@ object AudioLink {
             track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setUsage(if (call) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+                        .setContentType(if (call) AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
                 .setAudioFormat(format)
