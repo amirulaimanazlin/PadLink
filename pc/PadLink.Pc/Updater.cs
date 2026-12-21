@@ -8,16 +8,18 @@ namespace PadLink.Pc;
 
 /// <summary>
 /// Keeps the installed PadLink up to date from the GitHub releases: checks at startup and every
-/// 6 hours, downloads a newer PadLink.exe, checks its SHA-256 against the one GitHub reports,
-/// swaps it in and restarts. Waits while a phone is connected so nobody is cut off mid-use.
+/// 30 minutes, downloads a newer PadLink.exe, checks its SHA-256 against the one GitHub reports,
+/// swaps it in and restarts. While a phone is connected it waits until nobody has used the PC (or the phone's
+/// mouse and keyboard) for 2 minutes, so nobody is cut off mid-use; the phone reconnects by itself.
 /// Only the installed, published copy updates itself (not "dotnet run" or dev copies).
 /// </summary>
 internal sealed class Updater : IDisposable
 {
     public const string Repo = "amirulaimanazlin/PadLink";
     private const string AssetName = "PadLink.exe";
-    private static readonly TimeSpan CheckEvery = TimeSpan.FromHours(6);
-    private static readonly TimeSpan RetryWhileBusy = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan RetryWhileBusy = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan IdleEnough = TimeSpan.FromMinutes(2);
 
     /// <summary>Set by Program: false for development copies.</summary>
     public static bool Enabled { get; set; } = true;
@@ -129,10 +131,10 @@ internal sealed class Updater : IDisposable
                 Status?.Invoke($"Version {latest} has no PC download yet");
                 return;
             }
-            if (_isBusy() && !manual)
+            if (_isBusy() && !manual && IdleFor() < IdleEnough)
             {
-                Log.Write($"Update {latest} available; waiting until no phone is connected");
-                Status?.Invoke($"Update {latest} will install when no phone is connected");
+                Log.Write($"Update {latest} available; waiting until the PC is idle");
+                Status?.Invoke($"Update {latest} will install when the PC is idle for 2 minutes");
                 _timer.Change(RetryWhileBusy, CheckEvery);
                 return;
             }
@@ -182,6 +184,19 @@ internal sealed class Updater : IDisposable
             Volatile.Write(ref _checking, 0);
         }
     }
+
+    /// <summary>How long since the last keyboard or mouse input (the phone's included).</summary>
+    private static TimeSpan IdleFor()
+    {
+        var info = new LastInputInfo { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<LastInputInfo>() };
+        if (!GetLastInputInfo(ref info)) return TimeSpan.Zero;
+        return TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.Time));
+    }
+
+    private struct LastInputInfo { public uint Size; public uint Time; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInputInfo info);
 
     /// <summary>"v1.2.0" or "1.2" → 1.2.0.</summary>
     internal static bool TryParseTag(string tag, out Version version)

@@ -29,6 +29,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge() // so Compose sees the on-screen keyboard's size (safeDrawingPadding)
         super.onCreate(savedInstanceState)
 
+        // Look for a newer PadLink each time the app comes on screen (unless it looked in the last
+        // 10 minutes), and every 30 minutes while it stays open.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.updater.check(maxAgeMs = 10 * 60 * 1000L)
+                while (true) {
+                    kotlinx.coroutines.delay(30 * 60 * 1000L)
+                    vm.updater.check()
+                }
+            }
+        }
+
         // Listen for PCs only while the app is on screen (releases the Wi-Fi lock otherwise).
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

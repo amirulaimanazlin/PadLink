@@ -40,14 +40,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         padlink.liveViewModels++
-        // 0. Look for a newer PadLink on GitHub at launch and every 6 hours while the app is open.
-        viewModelScope.launch {
-            while (true) {
-                updater.check()
-                delay(6 * 60 * 60 * 1000L)
-            }
-        }
-
         // 1. When the PC we last used comes online (or is first seen), connect to it.
         viewModelScope.launch {
             var previouslyOnline = emptySet<String>()

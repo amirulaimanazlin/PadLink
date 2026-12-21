@@ -83,6 +83,7 @@ class AppUpdater(private val context: Context) {
         data class Failed(val release: Release, val message: String) : State
     }
 
+    @Volatile private var lastCheck = 0L
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -93,8 +94,11 @@ class AppUpdater(private val context: Context) {
      * Looks for a newer release. [manual] (the Check for updates button) also reports "up to date"
      * and failures; the automatic check stays quiet unless there's an update.
      */
-    suspend fun check(manual: Boolean = false) {
+    suspend fun check(manual: Boolean = false, maxAgeMs: Long = 0) {
         if (_state.value is State.Downloading || _state.value is State.Checking) return
+        val now = System.currentTimeMillis()
+        if (!manual && maxAgeMs > 0 && now - lastCheck < maxAgeMs) return
+        lastCheck = now
         val before = _state.value
         if (manual) _state.value = State.Checking
         val result = withContext(Dispatchers.IO) {
