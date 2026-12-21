@@ -44,8 +44,42 @@ internal static class CoreAudioThread
         }
     }
 
-    /// <summary>Runs <paramref name="call"/> on the audio thread and returns its result (or rethrows).</summary>
+    /// <summary>
+    /// Runs <paramref name="call"/> on the audio thread and returns its result (or rethrows).
+    /// Windows sometimes answers a call with "Specified cast is not valid" for a moment (seen
+    /// around device changes): that is tried again, then once more on a fresh thread.
+    /// </summary>
     public static T Run<T>(Func<T> call, [CallerMemberName] string what = "")
+    {
+        // A call made from inside another one: the outer call does the retrying.
+        if (Thread.CurrentThread.Name == "PadLink Core Audio") return call();
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                var result = RunOnce(call, what);
+                if (attempt > 0) Log.Write($"Windows' audio service answered on try {attempt + 1} ({what})");
+                return result;
+            }
+            catch (InvalidCastException) when (attempt < 2)
+            {
+                if (attempt == 1) Recycle();
+                else Thread.Sleep(150);
+            }
+        }
+    }
+
+    /// <summary>Leaves the current audio thread behind; the next calls get a fresh one.</summary>
+    private static void Recycle()
+    {
+        lock (Gate)
+        {
+            _worker.Work.CompleteAdding();
+            _worker = new Worker();
+        }
+    }
+
+    private static T RunOnce<T>(Func<T> call, string what)
     {
         Worker worker;
         lock (Gate)
@@ -54,9 +88,6 @@ internal static class CoreAudioThread
                 throw new TimeoutException("Windows' audio service isn't answering.");
             worker = _worker;
         }
-        // Already on an audio thread (a call made from inside another one): just run it.
-        if (Thread.CurrentThread.Name == "PadLink Core Audio") return call();
-
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
@@ -69,10 +100,11 @@ internal static class CoreAudioThread
         catch (InvalidOperationException)
         {
             // That thread was just left behind: try again on the new one.
-            return Run(call, what);
+            return RunOnce(call, what);
         }
 
-        if (!done.Task.Wait(Timeout))
+        // WaitAny, not Wait: Wait would wrap the call's own exception in an AggregateException.
+        if (Task.WaitAny([done.Task], Timeout) < 0)
         {
             lock (Gate)
             {

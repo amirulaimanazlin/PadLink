@@ -100,7 +100,7 @@ internal sealed class AudioBridge
         {
             type = "audio_status",
             mic = !wantMic ? "off" : mic is not null ? "on" : micError == MicSink.NoCable ? "no_cable" : "error",
-            micDevice = mic?.AppDeviceName ?? MicSink.FindCable()?.AppName ?? "",
+            micDevice = mic?.AppDeviceName ?? MicSink.CableName(),
             micDefault = micIsDefault,
             speaker = !wantSpeaker ? "off" : speaker is not null ? "on" : "error",
             speakerDevice = speaker?.DeviceName ?? "",
@@ -214,18 +214,19 @@ internal sealed class MicSink : IDisposable
     /// <summary>The cable's recording end ("CABLE Output"), made the default microphone while on.</summary>
     public string? RecordingId { get; }
 
-    /// <summary>The cable's playback end (we play into it) and the name of its recording end.</summary>
-    public static (string PlaybackId, string AppName, string? RecordingId)? FindCable()
+    /// <summary>
+    /// The cable's playback end (we play into it) and the name of its recording end; null if it
+    /// isn't installed. Throws if Windows couldn't say: that is not "missing", and must never make
+    /// PadLink offer to install it again.
+    /// </summary>
+    public static (string PlaybackId, string AppName, string? RecordingId)? FindCable() =>
+        CoreAudioThread.Run(FindCableHere, "looking for VB-CABLE");
+
+    /// <summary>The name apps should pick, or "" if unknown right now.</summary>
+    public static string CableName()
     {
-        try
-        {
-            return CoreAudioThread.Run(FindCableHere);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            Log.Write($"Looking for VB-CABLE failed: {ex.GetType().Name}: {ex.Message}");
-            return null;
-        }
+        try { return FindCable()?.AppName ?? ""; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return ""; }
     }
 
     private static (string PlaybackId, string AppName, string? RecordingId)? FindCableHere()
@@ -244,20 +245,24 @@ internal sealed class MicSink : IDisposable
     public static MicSink? TryCreate(out string? error)
     {
         error = null;
-        var cable = FindCable();
-        if (cable is null)
-        {
-            error = NoCable;
-            return null;
-        }
         try
         {
-            using var enumerator = new MMDeviceEnumerator();
-            return new MicSink(enumerator.GetDevice(cable.Value.PlaybackId), cable.Value.AppName, cable.Value.RecordingId);
+            var cable = FindCable();
+            if (cable is null)
+            {
+                error = NoCable;
+                return null;
+            }
+            // On the Core Audio thread, like every other device call (it retries Windows' hiccups).
+            return CoreAudioThread.Run(() =>
+            {
+                using var enumerator = new MMDeviceEnumerator();
+                return new MicSink(enumerator.GetDevice(cable.Value.PlaybackId), cable.Value.AppName, cable.Value.RecordingId);
+            }, "opening the cable");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            error = ex.Message;
+            error = $"Windows' sound system didn't answer ({ex.Message}). Turn the mic off and on again.";
             Log.Write($"Phone mic: couldn't open the cable: {ex.Message}");
             return null;
         }

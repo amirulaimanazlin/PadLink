@@ -28,7 +28,22 @@ internal static class CableInstaller
     /// <summary>Why it failed, for the user, when <see cref="State"/> is "failed".</summary>
     public static string Error { get; private set; } = "";
 
-    public static bool IsInstalled => MicSink.FindCable() is not null;
+    /// <summary>
+    /// Whether the cable is there. If Windows can't say right now, it counts as installed: a
+    /// hiccup must never make PadLink offer to install it again.
+    /// </summary>
+    public static bool IsInstalled
+    {
+        get
+        {
+            try { return MicSink.FindCable() is not null; }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Write($"Looking for VB-CABLE failed, assuming it's there: {ex.Message}");
+                return true;
+            }
+        }
+    }
 
     /// <summary>Downloads and runs VB-Audio's installer. Returns a message for the user.</summary>
     public static async Task<(bool Success, string Message)> InstallAsync()
