@@ -127,6 +127,7 @@ internal sealed class ClipboardHandler
                 Log.Write($"Setting the clipboard failed: {ex.Message}");
                 return;
             }
+            Log.Write(clip.Text is null ? $"Picture from '{phone.Name}' is on the clipboard ({clip.Png!.Length / 1024} KB)" : $"Text from '{phone.Name}' is on the clipboard");
             if (paste)
             {
                 NativeInput.Keys([

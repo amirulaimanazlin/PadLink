@@ -3,8 +3,12 @@ package com.padlink.app.input
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.padlink.app.net.Clip
 import java.io.ByteArrayOutputStream
@@ -13,6 +17,7 @@ import java.io.File
 /** Reads and writes the phone's clipboard (text, or an image) for clipboard sync. */
 object PhoneClipboard {
     private const val MAX_SIDE = 2560 // bigger images are scaled down before sending
+    private const val SCREENSHOT_WINDOW_MS = 30 * 60 * 1000L
 
     /** What's on the phone's clipboard, or null if it's empty / something we can't send. */
     fun read(context: Context): Clip? {
@@ -27,6 +32,49 @@ object PhoneClipboard {
         }
         val text = item.coerceToText(context)?.toString()
         return text?.takeIf { it.isNotEmpty() }?.let { Clip.Text(it) }
+    }
+
+    /** The permission that lets [readForPc] see screenshots. */
+    val screenshotPermission: String =
+        if (Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES
+        else android.Manifest.permission.READ_EXTERNAL_STORAGE
+
+    /** What was sent, for the message on screen. */
+    enum class Source { Clipboard, Screenshot }
+
+    /**
+     * What to send to the PC: the clipboard, or a screenshot taken after it was set (in the last
+     * 30 minutes). Taking a screenshot doesn't copy it on Android, so without this the PC would
+     * get whatever picture was copied before. Screenshots are only looked at with permission.
+     */
+    fun readForPc(context: Context): Pair<Clip, Source>? {
+        val cm = context.getSystemService(ClipboardManager::class.java)
+        val clipTime = cm?.primaryClipDescription?.timestamp ?: 0L
+        val shot = latestScreenshot(context)
+        val now = System.currentTimeMillis()
+        if (shot != null && shot.second > clipTime && now - shot.second < SCREENSHOT_WINDOW_MS) {
+            runCatching { Clip.Image(loadPng(context, shot.first)) }.getOrNull()?.let { return it to Source.Screenshot }
+        }
+        return read(context)?.let { it to Source.Clipboard }
+    }
+
+    /** The newest screenshot and when it was taken (ms), or null (none, or no permission). */
+    private fun latestScreenshot(context: Context): Pair<android.net.Uri, Long>? {
+        if (ContextCompat.checkSelfPermission(context, screenshotPermission) != PackageManager.PERMISSION_GRANTED) return null
+        val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val where = if (Build.VERSION.SDK_INT >= 29) "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
+        else "${MediaStore.Images.Media.DATA} LIKE ?"
+        return runCatching {
+            context.contentResolver.query(
+                images,
+                arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_ADDED),
+                where, arrayOf("%Screenshots%"),
+                "${MediaStore.Images.Media.DATE_ADDED} DESC",
+            )?.use { c ->
+                if (!c.moveToFirst()) null
+                else android.content.ContentUris.withAppendedId(images, c.getLong(0)) to c.getLong(1) * 1000
+            }
+        }.getOrNull()
     }
 
     /** Puts [clip] on the phone's clipboard. */

@@ -1,6 +1,9 @@
 package com.padlink.app.ui
 
 import android.graphics.BitmapFactory
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +20,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -25,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.padlink.app.input.PhoneClipboard
 import com.padlink.app.net.Clip
 import com.padlink.app.net.InputEvent
@@ -49,25 +56,48 @@ fun ClipboardSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    fun sendPhoneClipboard(paste: Boolean) {
+    fun sendNow(paste: Boolean) {
         scope.launch {
             // Reading (and shrinking) an image can take a moment; keep it off the UI thread.
-            val clip = withContext(Dispatchers.IO) { runCatching { PhoneClipboard.read(context) }.getOrNull() }
+            val found = withContext(Dispatchers.IO) { runCatching { PhoneClipboard.readForPc(context) }.getOrNull() }
+            val clip = found?.first
             if (clip == null) {
                 onMessage("The phone's clipboard is empty (or holds something other than text or a picture).")
                 return@launch
             }
             val parts = withContext(Dispatchers.Default) { clipParts(System.currentTimeMillis(), clip, paste) }
             parts.forEach(send)
-            onMessage(if (clip is Clip.Image) "Sending picture…" else "Sending text…")
+            onMessage(
+                when {
+                    found.second == PhoneClipboard.Source.Screenshot -> "Sending your latest screenshot (it's newer than what you copied)…"
+                    clip is Clip.Image -> "Sending picture…"
+                    else -> "Sending text…"
+                },
+            )
         }
+    }
+
+    // Screenshots aren't copied on Android, so the newest one is sent if it's newer than the
+    // clipboard. Seeing it needs photo access: asked once, the first time.
+    var pendingPaste by remember { mutableStateOf(false) }
+    val askPhotos = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { sendNow(pendingPaste) }
+    fun sendPhoneClipboard(paste: Boolean) {
+        val prefs = context.getSharedPreferences("padlink.clipboard", android.content.Context.MODE_PRIVATE)
+        val granted = ContextCompat.checkSelfPermission(context, PhoneClipboard.screenshotPermission) == PackageManager.PERMISSION_GRANTED
+        if (granted || prefs.getBoolean("askedPhotos", false)) {
+            sendNow(paste)
+            return
+        }
+        prefs.edit().putBoolean("askedPhotos", true).apply()
+        pendingPaste = paste
+        askPhotos.launch(PhoneClipboard.screenshotPermission)
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Clipboard", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Text and pictures, only when you tap: nothing is shared automatically.",
+                "Text and pictures, only when you tap: nothing is shared automatically. A screenshot taken after your last copy is sent instead, since Android doesn't copy screenshots.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
