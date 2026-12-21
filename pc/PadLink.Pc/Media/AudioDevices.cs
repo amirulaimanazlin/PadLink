@@ -50,6 +50,43 @@ internal static class AudioDevices
         return null;
     }
 
+    /// <summary>
+    /// Turns off VB-CABLE's extra 16-channel cable ("CABLE In 16ch" / "CABLE Out 16ch"), which its
+    /// newer driver packs add next to the normal one. PadLink only uses the normal cable, and the
+    /// extra one just clutters Windows' sound lists. Same as "Don't allow" in Sound settings, so
+    /// the person can turn it back on there. Returns how many devices were found.
+    /// </summary>
+    public static int HideExtraCables() => CoreAudioThread.Run(HideExtraCablesHere, "hiding VB-CABLE 16ch");
+
+    private static int HideExtraCablesHere()
+    {
+        var extra = List(DataFlow.Render).Concat(List(DataFlow.Capture))
+            .Where(d => d.Name.Contains("VB-Audio", StringComparison.OrdinalIgnoreCase) &&
+                        d.Name.Contains("16ch", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (extra.Count == 0) return 0;
+        if (Input.NativeInput.DryRun)
+        {
+            foreach (var d in extra) Log.Write($"[dry-run] would turn off '{d.Name}'");
+            return extra.Count;
+        }
+        var config = (IPolicyConfig)new PolicyConfigClient();
+        try
+        {
+            foreach (var d in extra)
+            {
+                int hr = config.SetEndpointVisibility(d.Id, false);
+                Log.Write(hr == 0 ? $"Turned off '{d.Name}' (an extra VB-CABLE device PadLink doesn't use)"
+                                  : $"Couldn't turn off '{d.Name}' (0x{hr:X8})");
+            }
+            return extra.Count;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(config);
+        }
+    }
+
     /// <summary>Makes <paramref name="id"/> the default device for every role (apps, calls, system sounds).</summary>
     public static bool SetDefault(string id) => CoreAudioThread.Run(() => SetDefaultHere(id));
 

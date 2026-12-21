@@ -15,6 +15,9 @@ internal sealed class AppSettings
     /// <summary>Explorer's right-click "Send to › Phone (PadLink)".</summary>
     public bool SendToMenu { get; set; } = true;
 
+    /// <summary>VB-CABLE's extra 16ch devices were turned off once (not again, in case the person turns them back on).</summary>
+    public bool ExtraCablesHidden { get; set; }
+
     /// <summary>Phones (by id) that have had their one-time "connected" notification.</summary>
     public List<string> NotifiedPhones { get; set; } = [];
 

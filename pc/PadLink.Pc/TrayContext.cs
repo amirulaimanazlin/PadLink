@@ -73,6 +73,7 @@ internal sealed class TrayContext : ApplicationContext
         _audio = new Media.AudioBridge();
         _server.AudioSessionHandler = _audio.RunAsync;
         _audio.CableNeeded += (phoneName, asked) => OnUi(() => OfferCable(phoneName, asked));
+        _ = HideExtraCablesAsync();
         _ = new Power.PowerHandler(_server, _settings);
         _ = new Apps.AppSwitcher(_server);
         _ = new Apps.DiscordControl(_server);
@@ -323,6 +324,7 @@ internal sealed class TrayContext : ApplicationContext
             ShowBalloon("Downloading and installing VB-CABLE…", ToolTipIcon.Info);
             var (success, message) = await Media.CableInstaller.InstallAsync();
             ShowBalloon(message, success ? ToolTipIcon.Info : ToolTipIcon.Warning);
+            if (success) await HideExtraCablesAsync();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -332,6 +334,26 @@ internal sealed class TrayContext : ApplicationContext
         finally
         {
             _cableAsking = false;
+        }
+    }
+
+    /// <summary>
+    /// Turns off VB-CABLE's extra 16ch devices, once: at start (for a cable installed before) and
+    /// right after PadLink installs the cable.
+    /// </summary>
+    private async Task HideExtraCablesAsync()
+    {
+        if (_settings.ExtraCablesHidden) return;
+        try
+        {
+            int found = await Task.Run(Media.AudioDevices.HideExtraCables);
+            if (found == 0 || Input.NativeInput.DryRun) return;
+            _settings.ExtraCablesHidden = true;
+            _settings.Save();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Write($"Couldn't turn off VB-CABLE's 16ch devices: {ex.GetType().Name}: {ex.Message}");
         }
     }
 
