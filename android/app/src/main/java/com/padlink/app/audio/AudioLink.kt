@@ -283,7 +283,7 @@ object AudioLink {
     /**
      * Plays the PC's sound (48 kHz stereo 16-bit) with an adaptive jitter buffer. Far from the
      * router, Wi-Fi resends lost packets and sound arrives in bursts after stalls: when the
-     * buffer runs dry, it waits to refill and keeps more in hand from then on (up to 400 ms);
+     * buffer runs dry, it waits to refill and keeps more in hand from then on (up to 300 ms);
      * after a calm spell it shrinks back. If more piles up than needed, it skips ahead so the
      * sound doesn't drift behind the picture.
      *
@@ -321,6 +321,7 @@ object AudioLink {
                 .setAudioFormat(format)
                 .setBufferSizeInBytes(min * 2)
                 .setTransferMode(AudioTrack.MODE_STREAM)
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) // the fast path: less delay in Android itself
                 .build()
             track.play()
             writer = Thread({ feed() }, "PadLink speaker").apply {
@@ -393,12 +394,12 @@ object AudioLink {
         }
 
         companion object {
-            const val MIN_TARGET_MS = 60L
-            const val MAX_TARGET_MS = 400L
-            const val STEP_UP_MS = 40L
+            const val MIN_TARGET_MS = 40L
+            const val MAX_TARGET_MS = 300L
+            const val STEP_UP_MS = 20L
             const val STEP_DOWN_MS = 20L
-            const val CALM_MS = 10_000L
-            const val SLACK_MS = 80L
+            const val CALM_MS = 5_000L
+            const val SLACK_MS = 40L
             const val SILENCE_GAP_MS = 500L
         }
     }
