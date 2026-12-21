@@ -74,14 +74,19 @@ internal sealed class AudioBridge
             }
             if (!wantMic) micError = null;
 
-            // Follow the default speakers if they change (e.g. switched from the phone).
-            if (speaker is not null && (!wantSpeaker || speaker.DeviceId != SpeakerSource.DefaultDeviceId()))
+            // Follow the sound: the default speakers, or wherever sound is actually playing when
+            // an app (e.g. Spotify) was set to its own device in Windows' volume mixer.
+            string? pick = wantSpeaker ? SpeakerSource.PickDeviceId(speaker?.DeviceId) : null;
+            if (speaker is not null && (!wantSpeaker || (pick is not null && speaker.DeviceId != pick)))
             {
                 speaker.Dispose();
                 speaker = null;
             }
             if (wantSpeaker && speaker is null)
-                speaker = SpeakerSource.TryCreate(pcm => outgoing.Writer.TryWrite(pcm), out speakerError);
+            {
+                speaker = SpeakerSource.TryCreate(pick, pcm => outgoing.Writer.TryWrite(pcm), out speakerError);
+                if (speaker is not null) Log.Write($"Phone speaker: capturing '{speaker.DeviceName}'");
+            }
             if (!wantSpeaker) speakerError = null;
         }
 
@@ -259,6 +264,8 @@ internal sealed class SpeakerSource : IDisposable
     private readonly MMDevice _device;
     private readonly PcmConverter _converter;
     private readonly Action<byte[]> _onAudio;
+    private long _sentBytes, _reportAt;
+    private int _peak;
 
     private SpeakerSource(MMDevice device, Action<byte[]> onAudio)
     {
@@ -275,35 +282,75 @@ internal sealed class SpeakerSource : IDisposable
     public string DeviceId { get; }
     public string DeviceName { get; }
 
-    public static string? DefaultDeviceId()
+    /// <summary>
+    /// Which output to capture: the one in use if it's playing; else the default if it's
+    /// playing; else whichever other output is playing (an app set to its own device); else
+    /// keep the current one (or the default). VB-CABLE's outputs are never picked: that's where
+    /// the phone's own microphone goes.
+    /// </summary>
+    public static string? PickDeviceId(string? currentId)
     {
         try
         {
             return CoreAudioThread.Run(() =>
             {
                 using var enumerator = new MMDeviceEnumerator();
-                using var d = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                return d.ID;
-            });
+                string? defaultId = null;
+                try
+                {
+                    using var d = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                    defaultId = d.ID;
+                }
+                catch (System.Runtime.InteropServices.COMException) { }
+
+                var playing = new Dictionary<string, float>();
+                foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+                {
+                    using (device)
+                    {
+                        var name = AudioDevices.NameOf(device) ?? "";
+                        if (name.Contains("VB-Audio", StringComparison.OrdinalIgnoreCase)) continue;
+                        float peak;
+                        try { peak = device.AudioMeterInformation.MasterPeakValue; }
+                        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidCastException) { continue; }
+                        playing[device.ID] = peak;
+                    }
+                }
+                bool Plays(string? id) => id is not null && playing.TryGetValue(id, out var p) && p > 0.0005f;
+
+                if (Plays(currentId)) return currentId;
+                if (Plays(defaultId)) return defaultId;
+                var loudest = playing.Where(kv => kv.Value > 0.0005f).OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
+                if (loudest is not null) return loudest;
+                return currentId is not null && playing.ContainsKey(currentId) ? currentId : defaultId;
+            }, "picking the speaker device");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return null;
+            return currentId;
         }
     }
 
-    public static SpeakerSource? TryCreate(Action<byte[]> onAudio, out string? error)
+    public static SpeakerSource? TryCreate(string? deviceId, Action<byte[]> onAudio, out string? error)
     {
         error = null;
         try
         {
-            using var enumerator = new MMDeviceEnumerator();
-            return new SpeakerSource(enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia), onAudio);
+            // On the Core Audio thread, like every other device call: from a thread-pool thread
+            // these calls can fail with "Specified cast is not valid".
+            return CoreAudioThread.Run(() =>
+            {
+                using var enumerator = new MMDeviceEnumerator();
+                var device = deviceId is null
+                    ? enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)
+                    : enumerator.GetDevice(deviceId);
+                return new SpeakerSource(device, onAudio);
+            }, "starting the phone speaker");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             error = ex.Message;
-            Log.Write($"Phone speaker: couldn't capture the PC's sound: {ex.Message}");
+            Log.Write($"Phone speaker: couldn't capture {deviceId ?? "the default"}: {ex}");
             return null;
         }
     }
@@ -318,14 +365,42 @@ internal sealed class SpeakerSource : IDisposable
         frame[0] = AudioBridge.SpeakerFrame;
         pcm.CopyTo(frame, 1);
         _onAudio(frame);
+
+        // Every 10 s, log how much was sent and how loud it was: tells "nothing playing / wrong
+        // device" (no data or silence) apart from a problem on the way to the phone.
+        _sentBytes += pcm.Length;
+        for (int i = 0; i + 1 < pcm.Length; i += 2)
+        {
+            int level = Math.Abs((int)BitConverter.ToInt16(pcm, i));
+            if (level > _peak) _peak = level;
+        }
+        var now = Environment.TickCount64;
+        if (_reportAt == 0) _reportAt = now + 10_000;
+        else if (now >= _reportAt)
+        {
+            Log.Write($"Phone speaker: sent {_sentBytes / 1024} KB in 10 s from '{DeviceName}', loudest {_peak * 100 / 32767}%");
+            _sentBytes = 0;
+            _peak = 0;
+            _reportAt = now + 10_000;
+        }
     }
 
     public void Dispose()
     {
         _capture.DataAvailable -= OnData;
         try { _capture.StopRecording(); } catch (Exception) { }
-        _capture.Dispose();
-        _device.Dispose();
+        try
+        {
+            CoreAudioThread.Run(() =>
+            {
+                _capture.Dispose();
+                _device.Dispose();
+            }, "stopping the phone speaker");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Write($"Phone speaker: stopping: {ex.Message}");
+        }
     }
 }
 
