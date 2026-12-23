@@ -13,15 +13,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,10 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.padlink.app.net.InputEvent
 import com.padlink.app.net.PcStatus
 import com.padlink.app.net.PowerAction
+import com.padlink.app.net.ShutdownTimer
 import kotlinx.coroutines.delay
 
 private fun PowerAction.icon(): ImageVector = when (this) {
@@ -90,6 +95,7 @@ fun ColumnScope.PowerPanel(
         }
         Spacer(Modifier.height(12.dp))
     }
+    status.shutdownTimer?.let { ShutdownTimerCard(it, send) }
     Text(
         "Sign out, restart and shut down ask you to confirm first.",
         style = MaterialTheme.typography.bodySmall,
@@ -135,5 +141,83 @@ private fun PowerTile(action: PowerAction, modifier: Modifier, onClick: () -> Un
             Spacer(Modifier.height(8.dp))
             Text(action.label, style = MaterialTheme.typography.titleMedium)
         }
+    }
+}
+
+/** "1:05:09" or "29:41". */
+internal fun timeLeft(ms: Long): String {
+    val s = (ms.coerceAtLeast(0) + 999) / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+private const val MAX_TIMER_MINUTES = 24 * 60
+
+/** Sets a shutdown timer, or shows the running one. The PC keeps the time, so the phone can leave. */
+@Composable
+private fun ShutdownTimerCard(timer: ShutdownTimer, send: (InputEvent) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    val endsAt = timer.endsAt
+    if (endsAt == null) {
+        FilledTonalButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) {
+            Icon(PadIcons.Power, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Shut down timer")
+        }
+    } else {
+        var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+        LaunchedEffect(endsAt) {
+            while (true) {
+                now = SystemClock.elapsedRealtime()
+                delay(500)
+            }
+        }
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Shutting down in", style = MaterialTheme.typography.bodySmall)
+                    Text(timeLeft(endsAt - now), style = MaterialTheme.typography.titleLarge)
+                }
+                TextButton(onClick = { choosing = true }) { Text("Change") }
+                Button(onClick = { send(InputEvent.ShutdownTimer(0)) }) { Text("Cancel") }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+
+    if (choosing) {
+        var text by remember { mutableStateOf("30") }
+        val minutes = text.toIntOrNull()?.takeIf { it in 1..MAX_TIMER_MINUTES }
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text("Shut down in") },
+            text = {
+                Column {
+                    listOf(listOf(15 to "15 min", 30 to "30 min", 45 to "45 min"), listOf(60 to "1 hour", 90 to "1½ h", 120 to "2 hours")).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { (value, label) ->
+                                FilterChip(selected = minutes == value, onClick = { text = value.toString() }, label = { Text(label, maxLines = 1) })
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { new -> text = new.filter(Char::isDigit).take(4) },
+                        label = { Text("Minutes") },
+                        singleLine = true,
+                        isError = minutes == null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    )
+                    Text(
+                        "Keeps going if your phone disconnects. The PC shows a countdown for the last minute, then closes open apps: unsaved work is lost.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(enabled = minutes != null, onClick = { minutes?.let { send(InputEvent.ShutdownTimer(it)) }; choosing = false }) { Text("Start") }
+            },
+            dismissButton = { TextButton(onClick = { choosing = false }) { Text("Back") } },
+        )
     }
 }

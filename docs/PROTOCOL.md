@@ -182,17 +182,22 @@ Phone → PC:
 | Message | Meaning |
 |---|---|
 | `{type:"power", action}` | `lock sleep screenoff signout restart shutdown`. Done at once. |
+| `{type:"shutdown_timer", minutes}` | Shut down in 1–1440 minutes (replaces a running timer); 0 cancels. |
 
 PC → phone:
 
 | Message | Meaning |
 |---|---|
 | `{type:"power_refused", action}` | Power controls are turned off in the tray menu ("Allow power controls from phones"). |
+| `{type:"shutdown_timer_status", secondsLeft}` | On connect and on every change; -1: no timer. A PC that never sends it has no timer. |
 | `{type:"active_window", title, app, icon}` | The window in front on the PC; `icon` is a 32 px PNG, base64. Sent on connect and when it changes. |
 
 - The phone asks for confirmation before sign out, restart and shut down; the PC shows nothing and
   acts straight away.
-- Sign out / restart / shut down use `shutdown.exe` without `/f`, so apps get to ask about unsaved work.
+- Sign out / restart / shut down use `shutdown.exe` with `/f`: apps are closed without asking, because the phone can't reach Windows'
+  "apps are preventing shutdown" screen. Only the shutdown when the phone leaves (`away_action`) goes without `/f`.
+- **Shutdown timer** (PC 1.6.6+): the PC keeps the time, also when the phone disconnects. For the last 60 s it shows a countdown with
+  Cancel; the tray menu can cancel it too. If the PC was asleep when it ran out, nothing happens. PadLink doesn't update itself while it runs.
 - Lock = `LockWorkStation`, sleep = `SetSuspendState`, screen off = `SC_MONITORPOWER`.
 
 ## Step 7 — App switcher and browser remote

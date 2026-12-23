@@ -28,6 +28,7 @@ internal sealed class Updater : IDisposable
         Assembly.GetExecutingAssembly().GetName().Version is { } v ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : new Version(0, 0, 0);
 
     private readonly Func<bool> _isBusy;   // true while a phone is connected
+    private readonly Func<bool> _timerRunning; // a shutdown timer runs: restarting would lose it
     private readonly Action _exit;         // exits the tray app (called on the UI thread)
     private readonly Action<Action> _onUi;
     private readonly System.Threading.Timer _timer;
@@ -36,9 +37,10 @@ internal sealed class Updater : IDisposable
     /// <summary>Raised (on a worker thread) with a short status for the tray menu.</summary>
     public event Action<string>? Status;
 
-    public Updater(Func<bool> isBusy, Action exit, Action<Action> onUi)
+    public Updater(Func<bool> isBusy, Func<bool> timerRunning, Action exit, Action<Action> onUi)
     {
         _isBusy = isBusy;
+        _timerRunning = timerRunning;
         _exit = exit;
         _onUi = onUi;
         CleanUpOldCopy();
@@ -129,6 +131,11 @@ internal sealed class Updater : IDisposable
             if (found.Url is null)
             {
                 Status?.Invoke($"Version {latest} has no PC download yet");
+                return;
+            }
+            if (_timerRunning())
+            {
+                Status?.Invoke($"Update {latest} will install after the shutdown timer");
                 return;
             }
             if (_isBusy() && !manual && IdleFor() < IdleEnough)

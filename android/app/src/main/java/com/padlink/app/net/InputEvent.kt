@@ -20,6 +20,8 @@ sealed interface InputEvent {
     /** Sets the PC's volume, 0–100. */
     data class VolumeSet(val level: Int) : InputEvent
     data class Power(val action: PowerAction) : InputEvent
+    /** Shuts the PC down in [minutes] (replaces a running timer); 0 cancels it. */
+    data class ShutdownTimer(val minutes: Int) : InputEvent
     /** Asks the PC for its open windows (it answers with `windows`). */
     data object WindowsList : InputEvent
     data class WindowAction(val id: Long, val action: WindowCommand) : InputEvent
@@ -82,6 +84,7 @@ internal fun InputEvent.toJson(): JSONObject = when (this) {
     is InputEvent.Media -> JSONObject().put("type", "media").put("action", action.wire)
     is InputEvent.VolumeSet -> JSONObject().put("type", "volume_set").put("level", level.coerceIn(0, 100))
     is InputEvent.Power -> JSONObject().put("type", "power").put("action", action.wire)
+    is InputEvent.ShutdownTimer -> JSONObject().put("type", "shutdown_timer").put("minutes", minutes)
     InputEvent.WindowsList -> JSONObject().put("type", "windows_list")
     is InputEvent.WindowAction -> JSONObject().put("type", "window_action").put("id", id).put("action", action.wire)
     is InputEvent.OpenUrl -> JSONObject().put("type", "open_url").put("url", url)

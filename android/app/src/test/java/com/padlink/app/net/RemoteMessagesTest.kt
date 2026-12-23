@@ -30,6 +30,17 @@ class RemoteMessagesTest {
         assertTrue(s!!.notice!!.contains("turned off"))
     }
 
+    @Test fun shutdownTimerIsParsedAndSent() {
+        assertNull(PcStatus().shutdownTimer)
+        val on = PcStatus().apply(JSONObject("""{"type":"shutdown_timer_status","secondsLeft":90}"""), nowMs = 1_000)!!
+        assertEquals(ShutdownTimer(91_000), on.shutdownTimer)
+        val off = on.apply(JSONObject("""{"type":"shutdown_timer_status","secondsLeft":-1}"""), nowMs = 2_000)!!
+        assertEquals(ShutdownTimer(null), off.shutdownTimer)
+        val json = InputEvent.ShutdownTimer(30).toJson()
+        assertEquals("shutdown_timer", json.getString("type"))
+        assertEquals(30, json.getInt("minutes"))
+    }
+
     @Test fun powerMessagesHaveTheRightWireFormat() {
         assertEquals("shutdown", InputEvent.Power(PowerAction.Shutdown).toJson().getString("action"))
     }

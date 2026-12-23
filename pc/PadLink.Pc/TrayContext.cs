@@ -21,6 +21,7 @@ internal sealed class TrayContext : ApplicationContext
     private string? _revealPath; // the file the last balloon is about: clicking it shows the file
     private Web.WebLinkForm? _webLinkForm;
     private Updater? _updater;
+    private readonly Power.ShutdownTimer _shutdownTimer;
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _statusItem;
     private readonly ToolStripMenuItem _connectedItem;
@@ -77,6 +78,7 @@ internal sealed class TrayContext : ApplicationContext
         // PadLink was closed last time while a phone was the microphone: put the PC's own back.
         if (!Input.NativeInput.DryRun) _ = Task.Run(() => Media.MicDefault.RestoreNow());
         _ = new Power.PowerHandler(_server, _settings);
+        _shutdownTimer = new Power.ShutdownTimer(_server, _settings, OnUi);
         _ = new Apps.AppSwitcher(_server);
         _ = new Apps.DiscordControl(_server);
         _ = new Apps.SlidesWatch(_server);
@@ -126,6 +128,14 @@ internal sealed class TrayContext : ApplicationContext
             _settings.Save();
         };
         menu.Items.Add(powerItem);
+        var timerItem = new ToolStripMenuItem("", null, (_, _) => _shutdownTimer.Cancel("from the tray menu")) { Visible = false };
+        menu.Opening += (_, _) =>
+        {
+            var endsAt = _shutdownTimer.EndsAt;
+            timerItem.Visible = endsAt is not null;
+            if (endsAt is { } at) timerItem.Text = $"Cancel the shutdown at {at.ToLocalTime():t}";
+        };
+        menu.Items.Add(timerItem);
         var screenItem = new ToolStripMenuItem("Let phones see the screen")
         {
             Checked = _settings.AllowScreenPeek,
@@ -168,8 +178,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => ExitThread()));
 
-        // Updates itself from the GitHub releases (installed copy only), never while a phone is connected.
-        _updater = new Updater(() => _server.Connected.Count > 0, ExitThread, OnUi);
+        // Updates itself from the GitHub releases (installed copy only), not while a phone is in use or a shutdown timer runs.
+        _updater = new Updater(() => _server.Connected.Count > 0, () => _shutdownTimer.EndsAt is not null, ExitThread, OnUi);
         _updater.Status += text => OnUi(() => updateItem.Text = $"{text} — check for updates");
         menu.Opening += (_, _) =>
         {

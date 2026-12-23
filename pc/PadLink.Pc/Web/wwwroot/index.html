@@ -196,6 +196,12 @@
     <div class="pane" data-pane="power" hidden>
       <div class="notice" hidden><span></span><button class="text-button">OK</button></div>
       <div class="power-grid" id="power-grid"></div>
+      <button id="timer-open" class="wide">Shut down timer</button>
+      <div class="card timer-card" id="timer-card" hidden>
+        <div class="timer-text"><span class="hint">Shutting down in</span><b id="timer-left"></b></div>
+        <button class="text-button" id="timer-change">Change</button>
+        <button class="danger-fill" id="timer-cancel">Cancel</button>
+      </div>
       <p class="hint">Sign out, restart and shut down ask you to confirm first.</p>
     </div>
   </div>
@@ -302,6 +308,16 @@
     <p id="audio-speaker-status" class="hint"></p>
     <p id="audio-error" class="error" hidden></p>
     <p id="audio-tip" class="hint" hidden>Tip: use headphones on the phone, or friends may hear themselves.</p>
+  </div>
+</div>
+
+<div id="sheet-timer" class="backdrop" hidden>
+  <div class="sheet">
+    <h2>Shut down in</h2>
+    <div class="chips" id="timer-chips"></div>
+    <label>Minutes <input id="timer-minutes" type="number" inputmode="numeric" min="1" max="1440" value="30"></label>
+    <p class="hint">Keeps going if this page closes. The PC shows a countdown for the last minute, then closes open apps: unsaved work is lost.</p>
+    <button class="primary wide" id="timer-start">Start</button>
   </div>
 </div>
 

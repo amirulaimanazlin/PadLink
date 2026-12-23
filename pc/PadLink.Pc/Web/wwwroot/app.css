@@ -270,6 +270,12 @@ body.typing .mouse-buttons, body.typing .tabs, body.typing .pad-hint { display: 
 .power-tile { flex-direction: column; background: var(--surface); padding: 22px 8px; border-radius: 20px; gap: 6px; }
 .power-tile svg { width: 32px; height: 32px; color: var(--accent); }
 .danger-tile svg { color: var(--danger); }
+#timer-open { margin-top: 12px; }
+.timer-card { display: flex; align-items: center; gap: 8px; }
+.timer-text { flex: 1; display: flex; flex-direction: column; }
+.timer-text .hint { margin: 0; }
+.timer-text b { font-size: 24px; font-variant-numeric: tabular-nums; }
+#timer-minutes { width: 100%; margin: 4px 0 8px; }
 
 /* ------------------------------------------------------------ files in transit */
 .transfers { padding: 0 12px; }

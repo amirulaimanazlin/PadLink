@@ -26,7 +26,12 @@ data class PcStatus(
     val audioDevices: AudioDevices? = null,
     /** Every player on the PC (null if the PC is older than 1.4 and doesn't say). */
     val players: List<MediaPlayer>? = null,
+    /** The PC's shutdown timer (null: a PC app older than 1.6.6, which has none). */
+    val shutdownTimer: ShutdownTimer? = null,
 )
+
+/** [endsAt] = elapsedRealtime when the PC shuts down, or null when no timer runs. */
+data class ShutdownTimer(val endsAt: Long?)
 
 data class PcWindow(
     val id: Long,
@@ -170,6 +175,10 @@ internal fun PcStatus.apply(message: JSONObject, nowMs: Long = 0L): PcStatus? = 
             ).takeIf { p.has("id") }
         }
     } ?: emptyList())
+    "shutdown_timer_status" -> {
+        val left = message.optLong("secondsLeft", -1)
+        copy(shutdownTimer = ShutdownTimer(if (left < 0) null else nowMs + left * 1000))
+    }
     "power_refused" -> copy(notice = "Power controls are turned off on the PC. Turn them on from PadLink's tray icon menu.")
     "discord_result" -> message.optString("message").takeIf { it.isNotBlank() }?.let { copy(notice = it) }
     else -> null

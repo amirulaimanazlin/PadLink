@@ -359,6 +359,10 @@ function onPcMessage(m) {
       renderDevices();
       renderDiscord();
       break;
+    case 'shutdown_timer_status':
+      timerEndsAt = Number.isInteger(m.secondsLeft) && m.secondsLeft >= 0 ? performance.now() + m.secondsLeft * 1000 : null;
+      renderShutdownTimer();
+      break;
     case 'power_refused':
       setNotice('Power controls are turned off on the PC. Turn them on from PadLink\'s tray icon menu.');
       break;
@@ -1607,6 +1611,42 @@ $('power-grid').replaceChildren(...POWER.map((p) => {
   };
   return b;
 }));
+
+// The shutdown timer. The PC keeps the time, so it goes on when this page closes.
+let timerEndsAt = null; // performance.now() clock
+const timerMinutes = () => { const v = Number($('timer-minutes').value); return Number.isInteger(v) && v >= 1 && v <= 1440 ? v : null; };
+
+function renderShutdownTimer() {
+  const on = timerEndsAt !== null;
+  $('timer-open').hidden = on;
+  $('timer-card').hidden = !on;
+  if (!on) return;
+  const s = Math.max(0, Math.ceil((timerEndsAt - performance.now()) / 1000));
+  const two = (n) => String(n).padStart(2, '0');
+  $('timer-left').textContent = s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+setInterval(() => { if (timerEndsAt !== null) renderShutdownTimer(); }, 500);
+
+function renderTimerChoice() {
+  const now = timerMinutes();
+  for (const b of $('timer-chips').children) b.classList.toggle('on', Number(b.dataset.minutes) === now);
+  $('timer-start').disabled = now === null;
+}
+$('timer-chips').replaceChildren(...[[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour'], [90, '1½ h'], [120, '2 hours']].map(([minutes, label]) => {
+  const b = document.createElement('button');
+  b.className = 'chip-button';
+  b.dataset.minutes = minutes;
+  b.textContent = label;
+  b.onclick = () => { $('timer-minutes').value = minutes; renderTimerChoice(); };
+  return b;
+}));
+$('timer-minutes').oninput = renderTimerChoice;
+for (const id of ['timer-open', 'timer-change']) $(id).onclick = () => { renderTimerChoice(); openSheet('timer'); };
+$('timer-start').onclick = () => {
+  send({ type: 'shutdown_timer', minutes: timerMinutes() });
+  $('sheet-timer').hidden = true;
+};
+$('timer-cancel').onclick = () => send({ type: 'shutdown_timer', minutes: 0 });
 
 // ================================================================= clipboard, links and files
 
