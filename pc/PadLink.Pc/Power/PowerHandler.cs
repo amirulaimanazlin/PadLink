@@ -8,7 +8,8 @@ namespace PadLink.Pc.Power;
 
 /// <summary>
 /// Lock, sleep, screen off, sign out, restart and shut down from a paired phone.
-/// The phone asks for confirmation first (for sign out / restart / shut down); the PC acts at once.
+/// The phone asks for confirmation first (for sign out / restart / shut down); the PC acts at once,
+/// closing apps without asking.
 /// See docs/PROTOCOL.md, "Step 6".
 /// </summary>
 internal sealed class PowerHandler
@@ -38,7 +39,9 @@ internal sealed class PowerHandler
         Perform(action);
     }
 
-    internal static void Perform(string action)
+    /// <param name="force">Close apps without asking (a tap on the phone, after it confirmed). The automatic
+    /// "when the phone leaves" shutdown doesn't force, so nobody's unsaved work is lost unseen.</param>
+    internal static void Perform(string action, bool force = true)
     {
         if (NativeInput.DryRun)
         {
@@ -52,10 +55,12 @@ internal sealed class PowerHandler
                 case "lock": LockWorkStation(); break;
                 case "sleep": Application.SetSuspendState(PowerState.Suspend, force: false, disableWakeEvent: false); break;
                 case "screenoff": PostMessage(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, MONITOR_OFF); break;
-                // No /f: Windows asks apps to close, so unsaved work prompts instead of being lost.
-                case "signout": RunShutdown("/l"); break;
-                case "restart": RunShutdown("/r /t 0"); break;
-                case "shutdown": RunShutdown("/s /t 0"); break;
+                // /f: apps are closed without asking. Without it, an app with unsaved work puts up
+                // Windows' "apps are preventing shutdown" screen, which the phone can't reach, and the
+                // PC never turns off. The phone asks the user to confirm first.
+                case "signout": RunShutdown(force ? "/l /f" : "/l"); break;
+                case "restart": RunShutdown(force ? "/r /f /t 0" : "/r /t 0"); break;
+                case "shutdown": RunShutdown(force ? "/s /f /t 0" : "/s /t 0"); break;
             }
         }
         catch (Exception ex)

@@ -52,9 +52,9 @@ private fun PowerAction.description(): String = when (this) {
     PowerAction.Lock -> "Locks the PC. You'll need your PIN or password to get back in."
     PowerAction.Sleep -> "Puts the PC to sleep. PadLink disconnects until it wakes."
     PowerAction.ScreenOff -> "Turns the monitor off. Move the pointer to wake it."
-    PowerAction.SignOut -> "Signs you out of Windows. Apps are asked to close first."
-    PowerAction.Restart -> "Restarts the PC. Apps are asked to close first."
-    PowerAction.Shutdown -> "Shuts the PC down. Apps are asked to close first."
+    PowerAction.SignOut -> "Signs you out of Windows. Open apps are closed, and unsaved work is lost."
+    PowerAction.Restart -> "Restarts the PC straight away. Open apps are closed, and unsaved work is lost."
+    PowerAction.Shutdown -> "Shuts the PC down straight away. Open apps are closed, and unsaved work is lost."
 }
 
 /** Lock, sleep, screen off, sign out, restart, shut down. */
@@ -103,7 +103,7 @@ fun ColumnScope.PowerPanel(
             title = { Text("${action.label} $pcName?") },
             text = {
                 Text(
-                    "${action.description()} Save any open work on the PC first."
+                    action.description()
                 )
             },
             confirmButton = {

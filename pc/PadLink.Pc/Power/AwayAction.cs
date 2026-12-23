@@ -171,7 +171,7 @@ internal sealed class AwayAction
                 lock (_lock) { if (_countdown == form) _countdown = null; }
                 if (!now || ct.IsCancellationRequested) { Log.Write("Walk-away action cancelled on the PC"); return; }
                 Log.Write($"'{phoneName}' left: {action}");
-                PowerHandler.Perform(action);
+                PowerHandler.Perform(action, force: false);
             };
             form.Show();
         });

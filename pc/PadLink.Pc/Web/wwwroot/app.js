@@ -1589,9 +1589,9 @@ const POWER = [
   { action: 'lock', label: 'Lock', icon: 'lock' },
   { action: 'sleep', label: 'Sleep', icon: 'sleep' },
   { action: 'screenoff', label: 'Screen off', icon: 'monitor' },
-  { action: 'signout', label: 'Sign out', icon: 'logout', confirm: 'Signs you out of Windows. Apps are asked to close first.' },
-  { action: 'restart', label: 'Restart', icon: 'restart', confirm: 'Restarts the PC. Apps are asked to close first.' },
-  { action: 'shutdown', label: 'Shut down', icon: 'power', confirm: 'Shuts the PC down. Apps are asked to close first.' },
+  { action: 'signout', label: 'Sign out', icon: 'logout', confirm: 'Signs you out of Windows. Open apps are closed, and unsaved work is lost.' },
+  { action: 'restart', label: 'Restart', icon: 'restart', confirm: 'Restarts the PC straight away. Open apps are closed, and unsaved work is lost.' },
+  { action: 'shutdown', label: 'Shut down', icon: 'power', confirm: 'Shuts the PC down straight away. Open apps are closed, and unsaved work is lost.' },
 ];
 $('power-grid').replaceChildren(...POWER.map((p) => {
   const b = document.createElement('button');
@@ -1601,7 +1601,7 @@ $('power-grid').replaceChildren(...POWER.map((p) => {
   b.append(i, document.createTextNode(p.label));
   b.onclick = async () => {
     // Lock / sleep / screen off are easy to undo; the rest ask first.
-    if (p.confirm && !await ask(`${p.label} ${store.pcName || 'the PC'}?`, `${p.confirm} Save any open work on the PC first.`, p.label)) return;
+    if (p.confirm && !await ask(`${p.label} ${store.pcName || 'the PC'}?`, p.confirm, p.label)) return;
     buzz();
     send({ type: 'power', action: p.action });
   };
