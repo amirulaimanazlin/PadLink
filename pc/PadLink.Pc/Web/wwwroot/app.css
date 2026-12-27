@@ -275,7 +275,10 @@ body.typing .mouse-buttons, body.typing .tabs, body.typing .pad-hint { display: 
 .timer-text { flex: 1; display: flex; flex-direction: column; }
 .timer-text .hint { margin: 0; }
 .timer-text b { font-size: 24px; font-variant-numeric: tabular-nums; }
-#timer-minutes { width: 100%; margin: 4px 0 8px; }
+.timer-boxes { display: flex; gap: 12px; }
+.timer-boxes label { flex: 1; min-width: 0; }
+.timer-boxes input { width: 100%; margin: 4px 0 8px; }
+#timer-at { font-weight: 600; margin: 4px 0; }
 
 /* ------------------------------------------------------------ files in transit */
 .transfers { padding: 0 12px; }

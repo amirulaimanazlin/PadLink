@@ -1,5 +1,6 @@
 package com.padlink.app.net
 
+import com.padlink.app.ui.timerMinutes
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -39,6 +40,17 @@ class RemoteMessagesTest {
         val json = InputEvent.ShutdownTimer(30).toJson()
         assertEquals("shutdown_timer", json.getString("type"))
         assertEquals(30, json.getInt("minutes"))
+    }
+
+    @Test fun timerHoursAndMinutesAddUp() {
+        val total = ::timerMinutes
+        assertEquals(150, total("2", "30"))
+        assertEquals(60, total("1", ""))
+        assertEquals(45, total("", "45"))
+        assertEquals(1440, total("24", "0"))
+        assertNull(total("24", "1"))
+        assertNull(total("0", "0"))
+        assertNull(total("", ""))
     }
 
     @Test fun powerMessagesHaveTheRightWireFormat() {

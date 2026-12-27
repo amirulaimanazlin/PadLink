@@ -1614,7 +1614,11 @@ $('power-grid').replaceChildren(...POWER.map((p) => {
 
 // The shutdown timer. The PC keeps the time, so it goes on when this page closes.
 let timerEndsAt = null; // performance.now() clock
-const timerMinutes = () => { const v = Number($('timer-minutes').value); return Number.isInteger(v) && v >= 1 && v <= 1440 ? v : null; };
+/** Total minutes from the two boxes (empty counts as 0), or null if it isn't 1 minute to 24 hours. */
+function timerMinutes() {
+  const total = Number($('timer-hours').value) * 60 + Number($('timer-minutes').value);
+  return Number.isInteger(total) && $('timer-hours').value >= 0 && $('timer-minutes').value >= 0 && total >= 1 && total <= 1440 ? total : null;
+}
 
 function renderShutdownTimer() {
   const on = timerEndsAt !== null;
@@ -1631,16 +1635,18 @@ function renderTimerChoice() {
   const now = timerMinutes();
   for (const b of $('timer-chips').children) b.classList.toggle('on', Number(b.dataset.minutes) === now);
   $('timer-start').disabled = now === null;
+  $('timer-at').textContent = now === null ? 'Pick between 1 minute and 24 hours.'
+    : `Shuts down at ${new Date(Date.now() + now * 60000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`;
 }
 $('timer-chips').replaceChildren(...[[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour'], [90, '1½ h'], [120, '2 hours']].map(([minutes, label]) => {
   const b = document.createElement('button');
   b.className = 'chip-button';
   b.dataset.minutes = minutes;
   b.textContent = label;
-  b.onclick = () => { $('timer-minutes').value = minutes; renderTimerChoice(); };
+  b.onclick = () => { $('timer-hours').value = Math.floor(minutes / 60); $('timer-minutes').value = minutes % 60; renderTimerChoice(); };
   return b;
 }));
-$('timer-minutes').oninput = renderTimerChoice;
+for (const id of ['timer-hours', 'timer-minutes']) $(id).oninput = renderTimerChoice;
 for (const id of ['timer-open', 'timer-change']) $(id).onclick = () => { renderTimerChoice(); openSheet('timer'); };
 $('timer-start').onclick = () => {
   send({ type: 'shutdown_timer', minutes: timerMinutes() });

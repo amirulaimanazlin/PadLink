@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.padlink.app.net.InputEvent
@@ -152,6 +153,30 @@ internal fun timeLeft(ms: Long): String {
 
 private const val MAX_TIMER_MINUTES = 24 * 60
 
+/** Total minutes from the two boxes (empty counts as 0), or null if it isn't 1 minute to 24 hours. */
+internal fun timerMinutes(hours: String, minutes: String): Int? {
+    val h = if (hours.isEmpty()) 0 else hours.toIntOrNull() ?: return null
+    val m = if (minutes.isEmpty()) 0 else minutes.toIntOrNull() ?: return null
+    return (h * 60 + m).takeIf { it in 1..MAX_TIMER_MINUTES }
+}
+
+/** The time of day [minutes] from now, in the phone's 12 or 24 hour format. */
+private fun clockIn(context: android.content.Context, minutes: Int): String =
+    android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(System.currentTimeMillis() + minutes * 60_000L))
+
+@Composable
+private fun NumberBox(label: String, value: String, isError: Boolean, modifier: Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { new -> onChange(new.filter(Char::isDigit).take(2)) },
+        label = { Text(label) },
+        singleLine = true,
+        isError = isError,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
+    )
+}
+
 /** Sets a shutdown timer, or shows the running one. The PC keeps the time, so the phone can leave. */
 @Composable
 private fun ShutdownTimerCard(timer: ShutdownTimer, send: (InputEvent) -> Unit) {
@@ -185,8 +210,9 @@ private fun ShutdownTimerCard(timer: ShutdownTimer, send: (InputEvent) -> Unit) 
     Spacer(Modifier.height(8.dp))
 
     if (choosing) {
-        var text by remember { mutableStateOf("30") }
-        val minutes = text.toIntOrNull()?.takeIf { it in 1..MAX_TIMER_MINUTES }
+        var hoursText by remember { mutableStateOf("0") }
+        var minutesText by remember { mutableStateOf("30") }
+        val minutes = timerMinutes(hoursText, minutesText)
         AlertDialog(
             onDismissRequest = { choosing = false },
             title = { Text("Shut down in") },
@@ -195,18 +221,19 @@ private fun ShutdownTimerCard(timer: ShutdownTimer, send: (InputEvent) -> Unit) 
                     listOf(listOf(15 to "15 min", 30 to "30 min", 45 to "45 min"), listOf(60 to "1 hour", 90 to "1½ h", 120 to "2 hours")).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { (value, label) ->
-                                FilterChip(selected = minutes == value, onClick = { text = value.toString() }, label = { Text(label, maxLines = 1) })
+                                FilterChip(selected = minutes == value, onClick = { hoursText = "${value / 60}"; minutesText = "${value % 60}" }, label = { Text(label, maxLines = 1) })
                             }
                         }
                     }
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { new -> text = new.filter(Char::isDigit).take(4) },
-                        label = { Text("Minutes") },
-                        singleLine = true,
-                        isError = minutes == null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumberBox("Hours", hoursText, minutes == null, Modifier.weight(1f)) { hoursText = it }
+                        NumberBox("Minutes", minutesText, minutes == null, Modifier.weight(1f)) { minutesText = it }
+                    }
+                    Text(
+                        if (minutes == null) "Pick between 1 minute and 24 hours."
+                        else "Shuts down at ${clockIn(LocalContext.current, minutes)}.",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
                     Text(
                         "Keeps going if your phone disconnects. The PC shows a countdown for the last minute, then closes open apps: unsaved work is lost.",
