@@ -13,6 +13,10 @@ internal sealed class SecureChannel : IDisposable
 {
     private const int TagLength = 16;
 
+    // Keeps "+" (base64) and non-English letters as they are instead of \uXXXX, which takes up to 6 times the room.
+    // "Unsafe" is about pasting JSON into HTML; this goes to JSON parsers only.
+    private static readonly JsonSerializerOptions Compact = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     private readonly IFrameTransport _transport;
     private readonly AesGcm _send;
     private readonly AesGcm _receive;
@@ -36,6 +40,9 @@ internal sealed class SecureChannel : IDisposable
 
     public async Task SendAsync(byte[] plaintext, CancellationToken ct)
     {
+        // The other side drops the connection on a frame over the limit: better to lose this one message.
+        if (plaintext.Length + TagLength > Protocol.MaxFrame)
+            throw new InvalidDataException($"Message too long to send ({plaintext.Length} bytes)");
         await _writeLock.WaitAsync(ct);
         try
         {
@@ -50,8 +57,13 @@ internal sealed class SecureChannel : IDisposable
         }
     }
 
-    public Task SendJsonAsync(object message, CancellationToken ct) =>
-        SendAsync(JsonSerializer.SerializeToUtf8Bytes(message), ct);
+    public async Task SendJsonAsync(object message, CancellationToken ct)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(message, Compact);
+        if (bytes.Length + TagLength > Protocol.MaxFrame)
+            Log.Write($"Not sent, too long ({bytes.Length} bytes): {System.Text.Encoding.UTF8.GetString(bytes, 0, 40)}…");
+        await SendAsync(bytes, ct);
+    }
 
     public async Task<byte[]> ReceiveAsync(CancellationToken ct)
     {

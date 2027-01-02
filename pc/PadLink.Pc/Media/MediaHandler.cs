@@ -299,6 +299,7 @@ internal sealed class MediaHandler : IDisposable
     // ------------------------------------------------------------ album art
 
     private const int ArtSize = 320, ArtCache = 12;
+    internal const int MaxArtChars = 48_000;
 
     private static string ArtKey(string app, string? title, string? artist, string? album) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
@@ -357,17 +358,31 @@ internal sealed class MediaHandler : IDisposable
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                 g.DrawImage(source, 0, 0, w, h);
             }
-            using var output = new MemoryStream();
-            var jpeg = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
-            using var quality = new System.Drawing.Imaging.EncoderParameters(1);
-            quality.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 82L);
-            small.Save(output, jpeg, quality);
-            return Convert.ToBase64String(output.ToArray());
+            return EncodeArt(small);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// A JPEG (base64) of at most <see cref="MaxArtChars"/>: a very detailed cover gets a lower quality. It has to
+    /// fit in one frame (<see cref="Protocol.MaxFrame"/>), or the phone drops the connection, every time it connects.
+    /// </summary>
+    internal static string? EncodeArt(System.Drawing.Bitmap image)
+    {
+        var jpeg = System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+        foreach (long level in (long[])[82, 70, 55, 40, 25, 10])
+        {
+            using var output = new MemoryStream();
+            using var quality = new System.Drawing.Imaging.EncoderParameters(1);
+            quality.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, level);
+            image.Save(output, jpeg, quality);
+            var data = Convert.ToBase64String(output.ToArray());
+            if (data.Length <= MaxArtChars) return data;
+        }
+        return null;
     }
 
     /// <summary>Phone → PC <c>media_control {player, action}</c> / <c>media_seek {player, positionMs}</c>.</summary>
